@@ -1,0 +1,109 @@
+"""Fraud alerts, real-time transaction scoring, and the customer 360 view."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.bank import service
+from app.db import get_db
+from app.fraud.model import describe
+from app.models import Account, FraudAlert, LoanApplication, WorkflowRun
+from app.security import audit
+from app.security.auth import Principal, client_ip, require
+
+router = APIRouter(prefix="/api", tags=["fraud", "customers"])
+
+
+def _alert(a: FraudAlert) -> dict:
+    t = a.transaction
+    return {"id": a.id, "score": a.score, "status": a.status, "customer_id": a.customer_id,
+            "workflow_run_id": a.workflow_run_id, "created_at": a.created_at,
+            "contributions": [c | {"text": describe(c) if c["feature"] != "structuring" else c["label"]}
+                              for c in a.contributions],
+            "transaction": {"id": t.id, "ts": t.ts, "amount": abs(t.amount), "merchant": t.merchant,
+                            "category": t.category, "channel": t.channel, "country": t.country,
+                            "new_device": t.new_device, "direction": t.direction}}
+
+
+@router.get("/fraud/alerts")
+def alerts(status: str | None = None, min_score: float = 0.0, limit: int = 100, db: Session = Depends(get_db),
+           user: Principal = Depends(require("fraud:read"))):
+    q = select(FraudAlert).where(FraudAlert.score >= min_score).order_by(FraudAlert.created_at.desc())
+    if status:
+        q = q.where(FraudAlert.status == status)
+    return [_alert(a) for a in db.execute(q.limit(min(limit, 300))).scalars()]
+
+
+@router.get("/fraud/alerts/{alert_id}")
+def alert(alert_id: str, db: Session = Depends(get_db), user: Principal = Depends(require("fraud:read"))):
+    a = db.get(FraudAlert, alert_id)
+    if a is None:
+        raise HTTPException(404, "alert not found")
+    return _alert(a)
+
+
+class TxnIn(BaseModel):
+    account_id: str
+    amount: float = Field(gt=0, lt=1_000_000)
+    merchant: str = Field(min_length=2, max_length=120)
+    category: str = "shopping"
+    channel: str = Field(default="online", pattern="^(online|card_present|atm)$")
+    country: str = Field(default="US", min_length=2, max_length=2)
+    new_device: bool = False
+    ts: datetime | None = None
+
+
+@router.post("/transactions", status_code=201)
+def ingest(body: TxnIn, request: Request, db: Session = Depends(get_db),
+           user: Principal = Depends(require("workflows:start"))):
+    """Ingest a card transaction and score it in real time (the processor webhook in production)."""
+    if db.get(Account, body.account_id) is None:
+        raise HTTPException(404, "account not found")
+    txn, result, alert_row = service.ingest_transaction(db, body.model_dump())
+    audit.record(db, actor=user.email, role=user.role, action="transaction.scored", resource_type="transaction",
+                 resource_id=txn.id, ip=client_ip(request),
+                 details={"score": result["score"], "alert": alert_row.id if alert_row else None})
+    return {"transaction_id": txn.id, "score": result["score"], "alert_id": alert_row.id if alert_row else None,
+            "base_log_odds": result["base_log_odds"],
+            "contributions": [c | {"text": describe(c)} for c in result["contributions"]]}
+
+
+@router.get("/fraud/model")
+def model_info(user: Principal = Depends(require("fraud:read"))):
+    from app.fraud.model import load, metrics
+
+    m = load()
+    return {"version": m.version, "alert_threshold": m.alert_threshold, "metrics": metrics()}
+
+
+@router.get("/customers/{customer_id}")
+def customer_360(customer_id: str, request: Request, db: Session = Depends(get_db),
+                 user: Principal = Depends(require("customers:read"))):
+    try:
+        profile = service.customer_profile(db, customer_id)
+    except KeyError as exc:
+        raise HTTPException(404, "customer not found") from exc
+    audit.record(db, actor=user.email, role=user.role, action="customer.viewed", resource_type="customer",
+                 resource_id=customer_id, ip=client_ip(request))
+    txns = service.transactions(db, customer_id, days=90)
+    alerts_ = db.execute(select(FraudAlert).where(FraudAlert.customer_id == customer_id)
+                         .order_by(FraudAlert.created_at.desc())).scalars()
+    loan_ids = {a.id for a in db.execute(select(LoanApplication).where(LoanApplication.customer_id == customer_id)).scalars()}
+    alert_list = list(alerts_)
+    alert_ids = {a.id for a in alert_list}
+    related = [r for r in db.execute(select(WorkflowRun)).scalars() if r.subject_id in loan_ids | alert_ids]
+    return {
+        "profile": profile,
+        "cashflow": service.cashflow_summary(db, customer_id),
+        "transactions": [{"id": t.id, "ts": t.ts, "amount": t.amount, "direction": t.direction, "merchant": t.merchant,
+                          "category": t.category, "channel": t.channel, "country": t.country,
+                          "fraud_score": t.fraud_score} for t in txns[:150]],
+        "alerts": [_alert(a) for a in alert_list],
+        "workflows": [{"id": r.id, "workflow": r.workflow, "title": r.title, "status": r.status,
+                       "created_at": r.created_at, "summary": r.summary} for r in related],
+    }

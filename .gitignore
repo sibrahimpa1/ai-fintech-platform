@@ -1,0 +1,37 @@
+# Secrets and local keys
+.env
+.env.*
+!.env.example
+backend/data/.dev-keys.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.cache/
+.ruff_cache/
+
+# Runtime data and trained artifacts (re-created on startup / in the Docker build)
+backend/data/*.db
+backend/data/*.db-*
+backend/data/models/
+
+# Node
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+.claude/

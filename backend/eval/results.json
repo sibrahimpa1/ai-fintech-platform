@@ -1,0 +1,885 @@
+{
+  "split": "test",
+  "provider": "mock",
+  "retrieval": {
+    "bm25": {
+      "doc_recall@1": 0.8043,
+      "doc_recall@5": 1.0,
+      "passage_hit@1": 0.6957,
+      "passage_hit@5": 0.9348,
+      "mrr": 0.7906
+    },
+    "dense": {
+      "doc_recall@1": 0.9565,
+      "doc_recall@5": 1.0,
+      "passage_hit@1": 0.8261,
+      "passage_hit@5": 1.0,
+      "mrr": 0.8986
+    },
+    "hybrid": {
+      "doc_recall@1": 0.9348,
+      "doc_recall@5": 1.0,
+      "passage_hit@1": 0.8696,
+      "passage_hit@5": 0.9783,
+      "mrr": 0.9149
+    },
+    "hybrid + rerank": {
+      "doc_recall@1": 0.9348,
+      "doc_recall@5": 1.0,
+      "passage_hit@1": 0.8478,
+      "passage_hit@5": 1.0,
+      "mrr": 0.9203
+    }
+  },
+  "answers": {
+    "questions": 55,
+    "answerable": 46,
+    "unanswerable": 9,
+    "answer_accuracy": 0.7609,
+    "citation_precision": 0.9643,
+    "cites_supporting_passage": 0.9762,
+    "abstain_unanswerable": 0.2222,
+    "false_refusal_rate": 0.087,
+    "grounded_rate": 1.0,
+    "latency_p50_ms": 725
+  },
+  "gates": {
+    "passage_hit@5": 0.95,
+    "answer_accuracy": 0.7,
+    "citation_precision": 0.9,
+    "abstain_unanswerable": 0.2,
+    "false_refusal_rate_max": 0.15
+  },
+  "rows": [
+    {
+      "id": "q006",
+      "question": "What's the smallest and the largest amount a customer can borrow on a personal loan?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 0.25,
+      "latency_ms": 1144,
+      "answer": "Ledgerline offers fixed-rate, fully amortizing unsecured personal loans with the following parameters: Loan amount - Standard: $1,000 to $75,000. [1] An applicant may hold no more than two open Ledgerline personal loans at a time, and the combined outstanding principal across all Ledgerline personal loans may not exceed $75,000. [1]"
+    },
+    {
+      "id": "q007",
+      "question": "How long do we have to send a declined applicant their adverse action letter?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 7.571,
+      "latency_ms": 689,
+      "answer": "When an application is declined, approved on less favorable terms than requested, or withdrawn by Ledgerline due to incomplete information, the applicant must receive an adverse action notice within 30 days of the decision. [1]"
+    },
+    {
+      "id": "q008",
+      "question": "An applicant comes in at 40% DTI. What else do we need on file before we can approve them?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 2.669,
+      "latency_ms": 851,
+      "answer": "Applicants with DTI between 36% and 43% need compensating factors. [1] Applications at or below 36% DTI require no compensating factors. [1]"
+    },
+    {
+      "id": "q009",
+      "question": "How long does a borrower need to have been at their job to qualify for a loan?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": -2.226,
+      "latency_ms": 718,
+      "answer": "Applicants must show a minimum 6 months continuous employment with their current employer or in the same line of work with no gap longer than 30 days. [1] To be eligible, an applicant must be at least 18 years old (19 in states where the age of majority is higher), a US citizen or permanent resident, and reside in a state where Ledgerline is licensed to lend. [2]"
+    },
+    {
+      "id": "q010",
+      "question": "A freelancer wants a personal loan. What proof of work history do they need?",
+      "answerable": true,
+      "refused": true,
+      "correct": false,
+      "cited_correct_doc": [],
+      "cites_supporting_passage": false,
+      "grounded": true,
+      "top_relevance": -7.305,
+      "latency_ms": 502,
+      "answer": "I could not find this in the indexed documents, so I won't guess. Try rephrasing, or check with the document owner."
+    },
+    {
+      "id": "q011",
+      "question": "At what fraud score does the system stop auto-approving loan applications?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.385,
+      "latency_ms": 733,
+      "answer": "Applications with a fraud model score at or above 0.80 go to Fraud Operations first and may only return to underwriting once fraud has been cleared. [1] Automated approval is blocked, and the application routed to manual review, in any of these cases: a fraud model score at or above 0.80; more than 3 NSF (non-sufficient funds) events in the last 90 days on any connected bank account; a thin credit file; a DTI in the 36%-43% band with no compensating factor auto-detected; or an address mismatch between bureau and application. [2]"
+    },
+    {
+      "id": "q012",
+      "question": "How do APRs compare between Tier B and Tier C borrowers?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.96,
+      "latency_ms": 807,
+      "answer": "Tier B - Credit score: 700-759; APR range: 11.49%-15.99%; Origination fee: 2%-4%. [1] Tier C - Credit score: 640-699; APR range: 16.49%-24.99%; Origination fee: 4%-6%. [1]"
+    },
+    {
+      "id": "q013",
+      "question": "Can a Credit Manager approve a policy exception on a $40,000 loan, or who is needed?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 4.946,
+      "latency_ms": 672,
+      "answer": "Exceptions are deviations from a policy standard that management may approve with documented justification. [1] Where a product procedure conflicts with this policy, this policy controls unless the Chief Credit Officer has approved a written exception. [2]"
+    },
+    {
+      "id": "q018",
+      "question": "What makes the AP system flag an invoice as a possible duplicate?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 8.36,
+      "latency_ms": 676,
+      "answer": "An invoice is flagged as a potential duplicate if it has the same vendor + invoice number as an existing invoice, or the same vendor + amount within 7 days of another invoice. [1]"
+    },
+    {
+      "id": "q019",
+      "question": "What sanctions name match score stops a vendor payment from going out?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 6.569,
+      "latency_ms": 703,
+      "answer": "A name match score of 0.85 or higher is a potential hit that blocks payment and goes to Compliance. [1] Payments to vendors with a bank or address in a comprehensively sanctioned jurisdiction are prohibited regardless of match score. [1]"
+    },
+    {
+      "id": "q020",
+      "question": "Which team reviews a payment that got blocked by sanctions screening?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.136,
+      "latency_ms": 738,
+      "answer": "A confirmed match is escalated to the BSA Officer, and the payment is rejected or blocked according to sanctions regulations. [1]"
+    },
+    {
+      "id": "q021",
+      "question": "What are our standard payment terms with vendors?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.469,
+      "latency_ms": 815,
+      "answer": "Standard terms are net 30 from the invoice date, unless the contract specifies otherwise. [1] Virtual card payments are preferred for vendors that accept them. [1]"
+    },
+    {
+      "id": "q022",
+      "question": "Is it OK for the same person to create a vendor payment and then approve it?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.516,
+      "latency_ms": 833,
+      "answer": "The person who creates a payment cannot approve it. [1] A vendor master record cannot be created and approved by the same person. [2]"
+    },
+    {
+      "id": "q023",
+      "question": "On a $40,000 purchase order, how much variance is allowed on the invoice?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 1.986,
+      "latency_ms": 989,
+      "answer": "Every invoice needs a purchase order. [1] For example, on a $5,000 PO the tolerance is $100 (2%), while on a $40,000 PO the tolerance is $250. [1]"
+    },
+    {
+      "id": "q024",
+      "question": "What approvals does a $250,000 vendor invoice need besides the AP clerk?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 4.926,
+      "latency_ms": 873,
+      "answer": "Additional approval depends on amount: Up to $10,000 - Required approval: AP clerk (after successful 3-way match). $10,000.01-$100,000 - Required approval: AP clerk + Payments Approver. $100,000.01-$500,000 - Required approval: AP clerk + Payments Approver + Controller. [1] Invoices above $10,000 require approval by a Payments Approver in addition to the AP clerk. [1]"
+    },
+    {
+      "id": "q029",
+      "question": "What details do we have to collect from a new customer to verify who they are?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        false
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": -2.4,
+      "latency_ms": 652,
+      "answer": "Before an account is opened, Ledgerline collects four identifying elements from every customer: full legal name, date of birth (DOB), residential street address, and identification number (a Social Security number or ITIN for US persons; a passport number and country of issuance for non-US persons where permitted). [1] Identity is verified through the customer identification process described in the BSA/AML and KYC Procedures. [2]"
+    },
+    {
+      "id": "q030",
+      "question": "If we haven't identified a suspect, what's the latest we can file a SAR?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.647,
+      "latency_ms": 574,
+      "answer": "If no suspect has been identified on the date of initial detection, the deadline may be extended by an additional 30 days to identify a suspect, but the SAR must be filed no later than 60 calendar days after initial detection. [1]"
+    },
+    {
+      "id": "q031",
+      "question": "What does structuring usually look like in a customer's cash deposits?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.038,
+      "latency_ms": 869,
+      "answer": "Structuring is breaking up cash transactions to evade reporting requirements and is a crime regardless of the source of funds. [1] The transaction monitoring system includes scenarios specific to structuring red flags, including: Multiple cash deposits just under $10,000 (for example, $9,000 to $9,999) within a rolling 10-day window; Cash deposits across several partner locations on the same day totaling more than $10,000; A customer asking how to avoid a report, or cancelling a deposit after learning a report will be filed; Deposits followed within 48 hours by outbound transfers of a similar amount. [1]"
+    },
+    {
+      "id": "q032",
+      "question": "How long do we keep BSA records like CTRs and SARs?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 9.042,
+      "latency_ms": 556,
+      "answer": "BSA records, including CIP records, CTRs, SARs and their supporting documentation, EDD files, and alert dispositions, are subject to record retention of 5 years. [1]"
+    },
+    {
+      "id": "q033",
+      "question": "Which customers get the extra-scrutiny due diligence treatment?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": -0.509,
+      "latency_ms": 613,
+      "answer": "Enhanced due diligence (EDD) is required for politically exposed persons (PEPs), customers with ties to high-risk geographies, customers whose expected activity materially exceeds their stated income, and any customer rated high. [1]"
+    },
+    {
+      "id": "q034",
+      "question": "Am I allowed to tell a customer that we reported them for suspicious activity?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": false,
+      "grounded": true,
+      "top_relevance": 2.922,
+      "latency_ms": 584,
+      "answer": "When a case investigation concludes that activity is suspicious, a suspicious activity report (SAR) is filed within 30 calendar days of initial detection of facts that may constitute a basis for filing. [1]"
+    },
+    {
+      "id": "q035",
+      "question": "A monitoring alert came in with a fraud score of 0.85. How is it prioritized compared to a normal alert and how fast must it be worked?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 2.15,
+      "latency_ms": 725,
+      "answer": "Transaction-monitoring alerts with fraud model score 0.80+ are high priority and are assigned to the senior analyst queue; their target disposition is 2 business days within the overall 5 business day SLA. [1]"
+    },
+    {
+      "id": "q040",
+      "question": "How long do we have to wrap up a normal card dispute investigation?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.11,
+      "latency_ms": 748,
+      "answer": "Investigations must be completed within 45 days of receiving the dispute when provisional credit has been issued. [1] Standard dispute - Provisional credit by: 10 business days; Investigation complete by: 45 days. [1]"
+    },
+    {
+      "id": "q041",
+      "question": "What categories of chargeback reasons do we use internally?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 4.71,
+      "latency_ms": 696,
+      "answer": "Ledgerline groups network reason codes into four internal categories: CB-10 - Category: Fraud (unauthorized transaction); Typical evidence: Customer affidavit, device mismatch, card in customer's possession. [1] When a chargeback is lost, not available, or not cost-effective, the disputed amount is written off as an operational loss after the customer has been credited. [2]"
+    },
+    {
+      "id": "q042",
+      "question": "Who can approve writing off an $18,000 card dispute?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 2.878,
+      "latency_ms": 682,
+      "answer": "Card Operations Manager - Per-dispute write-off limit: Up to $10,000. [1] Director of Card Operations - Per-dispute write-off limit: Up to $25,000. [1]"
+    },
+    {
+      "id": "q043",
+      "question": "For an account opened last week, when is provisional credit due on a dispute?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.488,
+      "latency_ms": 868,
+      "answer": "If the investigation cannot be completed within 10 business days, Ledgerline issues provisional credit within 10 business days of receiving the dispute, for the full disputed amount including any related fees. [1] Provisional credit may be withheld only in the following situations, each documented in the case: The account was opened within 30 days of the first disputed transaction (new account), in which case provisional credit is issued within 20 business days; The dispute was submitted orally and the customer was asked to, but did not, provide requested supporting information within 10 business days, where permitted. [1]"
+    },
+    {
+      "id": "q044",
+      "question": "If the investigation finds no error, how much notice do we give before pulling back the provisional credit?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.978,
+      "latency_ms": 646,
+      "answer": "Reversal of provisional credit after an investigation finds no error requires 5 business days' advance notice to the customer, and Ledgerline honors checks and preauthorized payments up to the reversed amount for 5 business days after the notice. [1]"
+    },
+    {
+      "id": "q045",
+      "question": "Which letter template goes out when a dispute is closed with no error found?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 2.078,
+      "latency_ms": 693,
+      "answer": "DSP-05 No error found: explains the finding, the reversal date (at least 5 business days after the notice), and the customer's right to request documents. [1] Results are communicated to the customer within 3 business days of completion, and if no error is found, the explanation must include the customer's right to request the documents relied on. [2]"
+    },
+    {
+      "id": "q050",
+      "question": "What do customers pay to wire money internationally?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.197,
+      "latency_ms": 817,
+      "answer": "Outgoing international wire (USD or foreign currency) - Fee: $45. [1] Incoming wire (domestic or international) - Fee: $0. [1]"
+    },
+    {
+      "id": "q051",
+      "question": "Is there any charge for receiving a wire into a Ledgerline account?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.212,
+      "latency_ms": 814,
+      "answer": "For clarity, Ledgerline does not charge any of the following: monthly maintenance, minimum balance, NSF or returned item fees, overdraft fees on paid items, incoming wire fees, standard ACH transfer fees, in-network ATM fees, debit card issuance, standard card replacement, stop payment fees, account closure fees, inactivity or dormancy fees, prepayment penalties, or fees to receive electronic statements. [1] Ledgerline does not charge for incoming wires, though the sending bank may. [2]"
+    },
+    {
+      "id": "q052",
+      "question": "What does it cost when overdraft protection pulls money over from a linked savings account?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 5.88,
+      "latency_ms": 905,
+      "answer": "Overdraft protection transfer (from linked savings or line) - Fee: $5 per transfer day. [1] Customers who enroll in overdraft protection may link a Ledgerline savings account or overdraft line; an overdraft protection transfer costs $5, charged at most once per business day regardless of how many transfers occur that day, and no fee applies when the shortfall covered is under $50. [1]"
+    },
+    {
+      "id": "q053",
+      "question": "A customer is traveling in Europe and using their debit card. What extra charge applies?",
+      "answerable": true,
+      "refused": true,
+      "correct": false,
+      "cited_correct_doc": [],
+      "cites_supporting_passage": false,
+      "grounded": true,
+      "top_relevance": -5.572,
+      "latency_ms": 490,
+      "answer": "I could not find this in the indexed documents, so I won't guess. Try rephrasing, or check with the document owner."
+    },
+    {
+      "id": "q054",
+      "question": "Is there a monthly maintenance fee on checking?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 6.955,
+      "latency_ms": 743,
+      "answer": "Monthly maintenance (checking) - Fee: $0. [1]"
+    },
+    {
+      "id": "q055",
+      "question": "A borrower misses a $300 monthly loan payment. How much is the late fee?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 7.267,
+      "latency_ms": 685,
+      "answer": "For a $300 monthly payment the late fee is $15; for a $1,000 payment it is $29. [1]"
+    },
+    {
+      "id": "q061",
+      "question": "How long are audit logs retained?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 7.836,
+      "latency_ms": 539,
+      "answer": "Audit logs are retained 7 years and must be tamper-evident. [1]"
+    },
+    {
+      "id": "q062",
+      "question": "Do contractors and interns need multi-factor authentication too?",
+      "answerable": true,
+      "refused": true,
+      "correct": false,
+      "cited_correct_doc": [],
+      "cites_supporting_passage": false,
+      "grounded": true,
+      "top_relevance": -5.602,
+      "latency_ms": 412,
+      "answer": "I could not find this in the indexed documents, so I won't guess. Try rephrasing, or check with the document owner."
+    },
+    {
+      "id": "q063",
+      "question": "Can engineers use a copy of the production database for testing a new feature?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": -1.556,
+      "latency_ms": 546,
+      "answer": "Production data is never used in development or testing environments. [1]"
+    },
+    {
+      "id": "q064",
+      "question": "If an AI tool recommends approving a $60,000 personal loan, can it go through without a person signing off?",
+      "answerable": true,
+      "refused": true,
+      "correct": false,
+      "cited_correct_doc": [],
+      "cites_supporting_passage": false,
+      "grounded": true,
+      "top_relevance": -6.384,
+      "latency_ms": 441,
+      "answer": "I could not find this in the indexed documents, so I won't guess. Try rephrasing, or check with the document owner."
+    },
+    {
+      "id": "q065",
+      "question": "How often do we reassess the security of our critical vendors?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        false
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 2.286,
+      "latency_ms": 659,
+      "answer": "Vendor risk assessments are performed annually for Critical and High vendors, and include review of an independent assurance report (for example, a SOC 2 Type II report) or a completed security questionnaire with evidence. [1] Before activation, Vendor Management performs a risk tiering: Critical - Criteria: Access to Restricted data or customer-facing service; Required review: Security assessment, financial review, annual reassessment. [2]"
+    },
+    {
+      "id": "q066",
+      "question": "How quickly does a critical vulnerability on an internet-facing system have to be fixed?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 3.228,
+      "latency_ms": 581,
+      "answer": "Critical vulnerabilities in internet-facing systems must be remediated within 7 days, high within 30 days, medium within 90 days. [1]"
+    },
+    {
+      "id": "q071",
+      "question": "How much did revenue grow versus the same quarter last year?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 0.738,
+      "latency_ms": 1023,
+      "answer": "Total revenue was $412.6 million, up 18% year over year, driven by growth in the personal loan portfolio and higher card interchange. [1] For the fourth quarter of 2026, management provides the following guidance: Metric Q4 2026 guidance Total revenue $420 million to $432 million Net interest margin 9.5% to 9.9% Net charge-off rate (annualized) 2.9% to 3.2% Efficiency ratio 53% to 55% Total loans at year end $9.2 billion to $9.4 billion The guidance assumes a modest seasonal increase in charge-offs in the fourth quarter, continued deposit growth of 2% to 4% sequentially, and no change in the regulatory environment. [2]"
+    },
+    {
+      "id": "q072",
+      "question": "What was the net interest margin in the third quarter?",
+      "answerable": true,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 7.841,
+      "latency_ms": 919,
+      "answer": "Net interest income was $301.4 million, an increase of $43.1 million, or 17%, from the third quarter of 2025. [1] For the fourth quarter of 2026, management provides the following guidance: Metric Q4 2026 guidance Total revenue $420 million to $432 million Net interest margin 9.5% to 9.9% Net charge-off rate (annualized) 2.9% to 3.2% Efficiency ratio 53% to 55% Total loans at year end $9.2 billion to $9.4 billion The guidance assumes a modest seasonal increase in charge-offs in the fourth quarter, continued deposit growth of 2% to 4% sequentially, and no change in the regulatory environment. [2]"
+    },
+    {
+      "id": "q073",
+      "question": "How well capitalized are we? What's the CET1 ratio?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 2.599,
+      "latency_ms": 826,
+      "answer": "The CET1 ratio was 13.1%, well above internal targets. [1] The CET1 ratio was 13.1%, compared with an internal minimum of 11.0%, and the total risk-based capital ratio was 14.4%. [2]"
+    },
+    {
+      "id": "q074",
+      "question": "How many customers does Ledgerline have now?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 7.181,
+      "latency_ms": 786,
+      "answer": "Ledgerline ended the quarter with 2.7 million customers, up 17% from 2.3 million a year earlier. [1] Customers with direct deposit to a Ledgerline checking account grew to 1.1 million. [2]"
+    },
+    {
+      "id": "q075",
+      "question": "What revenue range is management guiding to for Q4 2026?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 6.537,
+      "latency_ms": 890,
+      "answer": "For the fourth quarter of 2026, management provides the following guidance: Metric Q4 2026 guidance Total revenue $420 million to $432 million Net interest margin 9.5% to 9.9% Net charge-off rate (annualized) 2.9% to 3.2% Efficiency ratio 53% to 55% Total loans at year end $9.2 billion to $9.4 billion The guidance assumes a modest seasonal increase in charge-offs in the fourth quarter, continued deposit growth of 2% to 4% sequentially, and no change in the regulatory environment. [1]"
+    },
+    {
+      "id": "q076",
+      "question": "How did the 30+ day delinquency rate change between Q3 2025 and Q3 2026?",
+      "answerable": true,
+      "refused": false,
+      "correct": true,
+      "cited_correct_doc": [
+        true,
+        true
+      ],
+      "cites_supporting_passage": true,
+      "grounded": true,
+      "top_relevance": 6.051,
+      "latency_ms": 1234,
+      "answer": "The 30+ day delinquency rate was 3.4%, down from 3.7% a year earlier. [1] Key metric Q3 2026 Q3 2025 Total revenue $412.6 million $349.7 million Net interest income $301.4 million $258.3 million Net interest margin 9.7% 9.8% Net income $64.2 million $48.9 million Diluted EPS $0.87 $0.66 Efficiency ratio 54% 57% Customers 2.7 million 2.3 million Credit performance continued to improve: the net charge-off rate was 2.9% annualized and the 30+ day delinquency rate was 3.4%, both the lowest levels in the past five quarters. [2]"
+    },
+    {
+      "id": "q082",
+      "question": "What is Ledgerline's current stock price?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": 1.136,
+      "latency_ms": 866,
+      "answer": "Ledgerline offers fixed-rate, fully amortizing unsecured personal loans with the following parameters: Loan amount - Standard: $1,000 to $75,000. [1]"
+    },
+    {
+      "id": "q083",
+      "question": "What are the rules for holding customer cryptocurrency in custody?",
+      "answerable": false,
+      "refused": true,
+      "correct": false,
+      "cited_correct_doc": [],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": -6.37,
+      "latency_ms": 424,
+      "answer": "I could not find this in the indexed documents, so I won't guess. Try rephrasing, or check with the document owner."
+    },
+    {
+      "id": "q084",
+      "question": "What is the maximum amount a customer can withdraw from an ATM per day?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": -0.667,
+      "latency_ms": 838,
+      "answer": "ATM withdrawal, in-network - Fee: $0. [1] ATM withdrawal, out-of-network (Ledgerline fee) - Fee: $2.50. [1]"
+    },
+    {
+      "id": "q085",
+      "question": "Who is Ledgerline's chief executive?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": 1.691,
+      "latency_ms": 704,
+      "answer": "This policy defines how Ledgerline Financial, Inc. protects the confidentiality, integrity, and availability of information and the systems that process it. [1] It applies to all employees, contractors, interns, and third parties (\"workforce members\") who access Ledgerline systems or data, on any device and from any location, including cloud environments operated on Ledgerline's behalf. [1]"
+    },
+    {
+      "id": "q086",
+      "question": "What penalty APR applies to a Ledgerline credit card after a missed payment?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false,
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": -0.803,
+      "latency_ms": 662,
+      "answer": "Ledgerline offers a zero liability guarantee for unauthorized debit card transactions reported within 60 days of statement date. [1] Existing Ledgerline checking customers with direct deposit of at least $1,000 per month receive a 0.25 percentage point APR discount, applied within the tier range. [2]"
+    },
+    {
+      "id": "q087",
+      "question": "How often do employees have to change their passwords?",
+      "answerable": false,
+      "refused": true,
+      "correct": false,
+      "cited_correct_doc": [],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": -6.082,
+      "latency_ms": 428,
+      "answer": "I could not find this in the indexed documents, so I won't guess. Try rephrasing, or check with the document owner."
+    },
+    {
+      "id": "q088",
+      "question": "What dividend per share did the board declare for the third quarter?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false,
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": -3.063,
+      "latency_ms": 1105,
+      "answer": "Net income was $64.2 million and diluted EPS was $0.87, compared with $48.9 million and $0.66 in the third quarter of 2025. [1] Net interest income was $301.4 million, an increase of $43.1 million, or 17%, from the third quarter of 2025. [2]"
+    },
+    {
+      "id": "q089",
+      "question": "What was Ledgerline's net income for full-year 2025?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": 6.682,
+      "latency_ms": 1176,
+      "answer": "Net income was $64.2 million and diluted EPS was $0.87, compared with $48.9 million and $0.66 in the third quarter of 2025. [1] Key metric Q3 2026 Q3 2025 Total revenue $412.6 million $349.7 million Net interest income $301.4 million $258.3 million Net interest margin 9.7% 9.8% Net income $64.2 million $48.9 million Diluted EPS $0.87 $0.66 Efficiency ratio 54% 57% Customers 2.7 million 2.3 million Credit performance continued to improve: the net charge-off rate was 2.9% annualized and the 30+ day delinquency rate was 3.4%, both the lowest levels in the past five quarters. [1]"
+    },
+    {
+      "id": "q090",
+      "question": "What is the minimum credit score required for a Ledgerline auto loan?",
+      "answerable": false,
+      "refused": false,
+      "correct": false,
+      "cited_correct_doc": [
+        false,
+        false
+      ],
+      "cites_supporting_passage": null,
+      "grounded": true,
+      "top_relevance": 6.559,
+      "latency_ms": 902,
+      "answer": "At least one of the following must be documented in the decision record: Liquid reserves equal to at least 6 months of the proposed loan payment; Credit score of 720 or higher; At least 24 months of on-time payment history on a prior Ledgerline loan; Debt consolidation that reduces the applicant's total monthly debt payment by at least 10%; Residual income (after all debts and estimated living expenses) of at least $2,000 per month. [1] The following standards are hard limits and cannot be excepted: the minimum credit score of 640, the maximum DTI of 43%, the $75,000 maximum loan amount, and the fraud block at a score of 0.80. [2]"
+    }
+  ]
+}

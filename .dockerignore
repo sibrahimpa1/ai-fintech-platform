@@ -1,0 +1,14 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+backend/.cache
+backend/data/*.db
+backend/data/*.db-*
+backend/data/models
+backend/data/.dev-keys.json
+frontend/dist
+infra
+docs
+.git
+.env

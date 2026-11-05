@@ -1,0 +1,57 @@
+import math
+
+from app.fraud.model import load, metrics
+from app.models import FraudAlert
+
+
+def test_model_beats_rules_baseline():
+    m = metrics()
+    assert m["model"]["pr_auc"] > m["rules_baseline"]["pr_auc"] + 0.2
+    assert m["model"]["at_alert_threshold"]["precision"] > 0.6
+
+
+def test_explanations_add_up_to_score(db):
+    alert = db.query(FraudAlert).filter(FraudAlert.id != "AML-STRUCT1").first()
+    from app.bank.service import score_transaction
+
+    result = score_transaction(db, alert.transaction)
+    model = load()
+    from app.fraud.features import vector
+
+    exp = model.explain(vector(result["features"]), top=50)
+    total = exp["base_log_odds"] + sum(c["contribution"] for c in exp["contributions"])
+    assert math.isclose(total, exp["log_odds"], abs_tol=0.02)
+    assert math.isclose(1 / (1 + math.exp(-exp["log_odds"])), exp["score"], abs_tol=1e-3)
+
+
+def test_realtime_scoring_raises_alert(client, tokens):
+    risky = {"account_id": "A-1020-CA", "amount": 2400, "merchant": "CardVault Digital", "category": "gift_cards",
+             "channel": "online", "country": "RO", "new_device": True, "ts": "2026-11-05T03:12:00Z"}
+    r = client.post("/api/transactions", json=risky, headers=tokens["analyst"]).json()
+    assert r["score"] >= 0.5 and r["alert_id"]
+    assert r["contributions"][0]["contribution"] > 0
+    normal = {"account_id": "A-1020-CA", "amount": 42.5, "merchant": "FreshCart Market", "category": "groceries",
+              "channel": "card_present", "country": "US", "new_device": False, "ts": "2026-11-05T12:30:00Z"}
+    assert client.post("/api/transactions", json=normal, headers=tokens["analyst"]).json()["score"] < 0.2
+
+
+def test_customer_360_is_masked_and_audited(client, tokens):
+    r = client.get("/api/customers/C-1009", headers=tokens["analyst"]).json()
+    assert r["profile"]["ssn_last4"] and "ssn" not in r["profile"]
+    events = client.get("/api/audit?action=customer.viewed", headers=tokens["auditor"]).json()["events"]
+    assert any(e["resource_id"] == "C-1009" for e in events)
+
+
+def test_copilot_uses_tools(client, tokens):
+    r = client.post("/api/copilot", json={"question": "Why was alert AML-STRUCT1 flagged?"}, headers=tokens["analyst"])
+    body = r.json()
+    assert [c["name"] for c in body["tool_calls"]] == ["get_fraud_alert"]
+    assert "AML-STRUCT1" in body["answer"]
+    r = client.post("/api/copilot", json={"question": "What does policy say about vendor bank account changes?"},
+                    headers=tokens["analyst"]).json()
+    assert r["tool_calls"][0]["name"] == "search_documents" and "callback" in r["answer"].lower()
+
+
+def test_metrics_overview(client, tokens):
+    k = client.get("/api/metrics/overview", headers=tokens["analyst"]).json()["kpis"]
+    assert k["runs_30d"] > 50 and 0 < k["automation_rate"] < 1
