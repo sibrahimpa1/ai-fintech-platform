@@ -6,13 +6,14 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app import networks
 from app.bank import service
 from app.db import get_db
 from app.fraud.model import describe
-from app.models import Account, FraudAlert, LoanApplication, WorkflowRun
+from app.models import Account, AccountHold, Customer, FraudAlert, LoanApplication, WorkflowRun
 from app.security import audit
 from app.security.auth import Principal, client_ip, require
 
@@ -85,6 +86,22 @@ def model_info(user: Principal = Depends(require("fraud:read"))):
     return {"version": m.version, "alert_threshold": m.alert_threshold, "metrics": metrics()}
 
 
+@router.get("/customers")
+def search_customers(q: str = Query("", max_length=80), limit: int = Query(50, ge=1, le=200),
+                     db: Session = Depends(get_db), user: Principal = Depends(require("customers:read"))):
+    """By name or id. Returns nothing that needs masking; opening a customer is what gets audited."""
+    query = select(Customer).order_by(Customer.id)
+    if q.strip():
+        query = query.where(or_(Customer.name.contains(q.strip(), autoescape=True),
+                                Customer.id.contains(q.strip().upper(), autoescape=True)))
+    rows = db.execute(query.limit(limit)).scalars().all()
+    ids = [c.id for c in rows]
+    alerts_ = dict(db.execute(select(FraudAlert.customer_id, func.count()).where(
+        FraudAlert.customer_id.in_(ids), FraudAlert.status.in_(("open", "in_review"))).group_by(FraudAlert.customer_id)).all())
+    return [{"id": c.id, "name": c.name, "state": c.state, "risk_rating": c.risk_rating,
+             "customer_since": c.customer_since, "open_alerts": alerts_.get(c.id, 0)} for c in rows]
+
+
 @router.get("/customers/{customer_id}")
 def customer_360(customer_id: str, request: Request, db: Session = Depends(get_db),
                  user: Principal = Depends(require("customers:read"))):
@@ -102,6 +119,10 @@ def customer_360(customer_id: str, request: Request, db: Session = Depends(get_d
     alert_ids = {a.id for a in alert_list}
     related = db.execute(select(WorkflowRun).where(WorkflowRun.subject_id.in_(loan_ids | alert_ids))
                          .order_by(WorkflowRun.created_at.desc())).scalars().all()
+    found = networks.network_of(db, customer_id)
+    network = {"id": found["id"], "score": found["score"], "members": len(found["members"])} if found else None
+    holds = db.execute(select(AccountHold).where(AccountHold.released_at.is_(None), AccountHold.account_id.in_(
+        [a["id"] for a in profile["accounts"]])).order_by(AccountHold.id)).scalars()
     return {
         "profile": profile,
         "cashflow": service.cashflow_summary(db, customer_id),
@@ -109,6 +130,8 @@ def customer_360(customer_id: str, request: Request, db: Session = Depends(get_d
                           "category": t.category, "channel": t.channel, "country": t.country,
                           "fraud_score": t.fraud_score} for t in txns[:150]],
         "alerts": [_alert(a) for a in alert_list],
-        "workflows": [{"id": r.id, "workflow": r.workflow, "title": r.title, "status": r.status,
+        "network": network,
+        "holds": [{"id": h.id, "account_id": h.account_id, "reason": h.reason, "placed_at": h.placed_at} for h in holds],
+        "workflows": [{"id": r.id, "workflow": r.workflow, "subject_id": r.subject_id, "title": r.title, "status": r.status,
                        "created_at": r.created_at, "summary": r.summary} for r in related],
     }

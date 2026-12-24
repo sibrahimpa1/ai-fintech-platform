@@ -210,3 +210,12 @@ def test_case_facts(client, tokens):
         r = client.get(f"/api/cases/{kind}/{subject}", headers=tokens["auditor"]).json()
         assert r["facts"] and r["run_id"]
     assert client.get("/api/cases/loan_review/LA-0000", headers=tokens["auditor"]).status_code == 404
+
+
+def test_customer_search_and_profile(client, tokens):
+    rows = client.get("/api/customers?q=c-1201", headers=tokens["analyst"]).json()
+    assert [r["id"] for r in rows] == ["C-1201"]
+    assert client.get("/api/customers?q=%25", headers=tokens["analyst"]).json() == []  # a wildcard is just a character
+    profile = client.get("/api/customers/C-1201", headers=tokens["analyst"]).json()
+    assert profile["network"]["id"] == "NET-1201"
+    assert client.get("/api/customers").status_code == 401

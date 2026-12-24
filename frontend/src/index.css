@@ -1,36 +1,93 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "@fontsource/ibm-plex-sans-condensed/latin-400.css";
+@import "@fontsource/ibm-plex-sans-condensed/latin-500.css";
+@import "@fontsource/ibm-plex-sans-condensed/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
 
 @theme {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-400: #818cf8;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-900: #312e81;
-  --color-ink-950: #0b1020;
-  --color-ink-900: #111833;
-  --color-ink-800: #1b2447;
+  --font-sans: "IBM Plex Sans Condensed", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --text-*: initial;
+  --text-sm: 12px;
+  --text-sm--line-height: 16px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --radius-*: initial;
+  --color-*: initial;
+  --color-sheet: #f8faf4;
+  --color-page: #edf2e7;
+  --color-band: #dfe9d7;
+  --color-ink: #1d221d;
+  --color-mute: #4a5649;
+  --color-rule: #c0ccb8;
+  --color-edge: #74816f;
+  --color-mark: #ffd42e;
+  --color-mark-soft: #ffeb9c;
+  --color-ok: #1a653e;
+  --color-warn: #8a4300;
+  --color-bad: #a92318;
+  --color-ok-soft: #c9e3cd;
+  --color-warn-soft: #ffe0a6;
+  --color-bad-soft: #f6cfc6;
+}
+
+/* The dark side of the desk: queue, lists and the command bar. */
+.night {
+  --color-sheet: #2c332b;
+  --color-page: #1d221d;
+  --color-band: #262c25;
+  --color-ink: #f0f4ea;
+  --color-mute: #aab6a4;
+  --color-rule: #343c33;
+  --color-edge: #7f8c7a;
+  --color-ok: #8bd8a6;
+  --color-warn: #ffb45e;
+  --color-bad: #ff9c8f;
+  --color-bad-soft: #4a2521;
+  background: var(--color-page);
+  color: var(--color-ink);
+  color-scheme: dark;
+}
+/* Marked with the highlighter: the open row, cited evidence, the main action. */
+.marked {
+  --color-ink: #1d221d;
+  --color-mute: #3d4520;
+  --color-ok: #1d221d;
+  --color-warn: #1d221d;
+  --color-bad: #8c1a10;
+  background: var(--color-mark);
+  color: var(--color-ink);
 }
 
 html, body, #root { height: 100%; }
-body { @apply bg-slate-50 text-slate-800 antialiased; font-feature-settings: "cv11", "tnum"; }
+body { @apply bg-page text-base text-ink antialiased; font-variant-numeric: tabular-nums; }
+button, [role="button"], summary, select { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; box-shadow: 0 0 0 5px var(--color-mark); }
+h1, h2, h3 { font-weight: 600; }
 
-@utility card { @apply rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]; }
-@utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
-@utility btn-primary { @apply btn bg-brand-600 text-white hover:bg-brand-700; }
-@utility btn-ghost { @apply btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50; }
-@utility btn-danger { @apply btn border border-rose-200 bg-white text-rose-700 hover:bg-rose-50; }
-@utility btn-success { @apply btn bg-emerald-600 text-white hover:bg-emerald-700; }
-@utility input { @apply w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100; }
-@utility label { @apply text-xs font-medium uppercase tracking-wide text-slate-500; }
-@utility mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+@utility btn { @apply inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap bg-rule px-3 font-medium text-ink hover:bg-edge hover:text-page disabled:bg-transparent disabled:font-normal disabled:text-mute disabled:outline disabled:-outline-offset-1 disabled:outline-dashed disabled:outline-edge disabled:hover:bg-transparent disabled:hover:text-mute; }
+@utility btn-primary { @apply bg-mark text-[#1d221d] hover:bg-ink hover:text-mark; }
+@utility link { @apply text-ink underline decoration-edge underline-offset-2 hover:bg-mark hover:text-[#1d221d]; }
+@utility field { @apply h-8 w-full min-w-0 border-b-2 border-edge bg-sheet px-2 placeholder:text-mute; }
+@utility area { @apply w-full border-b-2 border-edge bg-sheet px-2 py-1.5 placeholder:text-mute; }
+@utility cell { @apply px-3 py-1.5 align-top; }
+/* Ledger banding instead of rules and boxes. */
+@utility bands { & > *:nth-child(odd) { background-color: var(--color-band); } }
+@utility nobands { & > * { background-color: transparent !important; } }
 
-@keyframes fade-in { from { transform: translateY(4px); } to { transform: none; } }
-.fade-in { animation: fade-in 0.18s ease-out; }
-@keyframes pulse-dot { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-.pulse-dot { animation: pulse-dot 1.2s infinite; }
-@media (prefers-reduced-motion: reduce) { .fade-in, .pulse-dot { animation: none; } }
+tbody > tr:nth-child(odd) { background: var(--color-band); }
+table { border-collapse: collapse; }
+th { @apply px-3 py-1.5 text-left text-sm font-medium text-mute; }
+input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--color-ink); }
+input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; flex: none; }
+
+@media (max-width: 767px) {
+  .btn, .field { height: 40px; }
+  input, select, textarea { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.config import get_settings
 from app.db import get_db
 from app.security import audit
@@ -78,6 +79,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.get("/me")
 def me(user: Principal = Depends(current_user)):
     return {"email": user.email, "name": user.name, "role": user.role,
+            "now": clock.now(), "demo": get_settings().seed_demo_data and not get_settings().is_production,
             "permissions": sorted(p for p, roles in PERMISSIONS.items() if user.role in roles)}
 
 

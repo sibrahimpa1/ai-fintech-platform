@@ -125,7 +125,7 @@ def compensating_factors(db: Session, customer_id: str, base: dict, payment: flo
         {"key": "score", "label": "Credit score of 720 or higher", "ok": base["score"] >= 720,
          "detail": str(base["score"])},
         {"key": "residual", "label": "Residual income of $2,000 a month", "ok": residual >= 2_000,
-         "detail": f"${residual:,.0f} after debts and average spending"},
+         "detail": f"{'-' if residual < 0 else ''}${abs(residual):,.0f} after debts and average spending"},
     ]
 
 

@@ -1,50 +1,64 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
+import type { Run } from "./api";
 import { AuthProvider, useAuth } from "./auth";
-import Layout from "./components/Layout";
-import { Spinner } from "./components/ui";
+import Shell from "./components/Shell";
+import { ErrorNote, Loading, ToastProvider } from "./components/ui";
+import { useApi } from "./hooks";
 import "./index.css";
-import Approvals from "./pages/Approvals";
-import AuditLog from "./pages/AuditLog";
-import Copilot from "./pages/Copilot";
 import Customers from "./pages/Customers";
 import Documents from "./pages/Documents";
-import Fraud from "./pages/Fraud";
+import FraudPolicy from "./pages/FraudPolicy";
 import Login from "./pages/Login";
-import ModelQuality from "./pages/ModelQuality";
-import Overview from "./pages/Overview";
-import RunDetail from "./pages/RunDetail";
-import Workflows from "./pages/Workflows";
+import Networks from "./pages/Networks";
+import Queue from "./pages/Queue";
+import Settings from "./pages/Settings";
 
 function Protected({ children }: { children: ReactNode }) {
   const { user, ready } = useAuth();
-  if (!ready) return <Spinner />;
+  if (!ready) return <Loading />;
   return user ? <>{children}</> : <Navigate to="/login" replace />;
+}
+
+/** Runs used to have their own page; a run is now part of its case. */
+function RunRedirect() {
+  const { data, error } = useApi<Run>(`/api/workflows/${useParams().id}`);
+  if (error) return <div className="p-4"><ErrorNote error={error} /></div>;
+  return data ? <Navigate to={`/cases/${data.workflow}/${data.subject_id}`} replace /> : <Loading />;
 }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route element={<Protected><Layout /></Protected>}>
-            <Route index element={<Overview />} />
-            <Route path="approvals" element={<Approvals />} />
-            <Route path="workflows" element={<Workflows />} />
-            <Route path="workflows/:id" element={<RunDetail />} />
-            <Route path="documents" element={<Documents />} />
-            <Route path="fraud" element={<Fraud />} />
-            <Route path="customers" element={<Customers />} />
-            <Route path="customers/:id" element={<Customers />} />
-            <Route path="copilot" element={<Copilot />} />
-            <Route path="audit" element={<AuditLog />} />
-            <Route path="models" element={<ModelQuality />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route element={<Protected><Shell /></Protected>}>
+              <Route index element={<Queue />} />
+              <Route path="cases/:kind/:subject" element={<Queue />} />
+              <Route path="networks" element={<Networks />} />
+              <Route path="networks/:id" element={<Networks />} />
+              <Route path="customers" element={<Customers />} />
+              <Route path="customers/:id" element={<Customers />} />
+              <Route path="fraud-policy" element={<FraudPolicy />} />
+              <Route path="documents" element={<Documents />} />
+              <Route path="documents/:tab" element={<Documents />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="settings/:tab" element={<Settings />} />
+              <Route path="approvals" element={<Navigate to="/?view=mine" replace />} />
+              <Route path="workflows" element={<Navigate to="/" replace />} />
+              <Route path="workflows/:id" element={<RunRedirect />} />
+              <Route path="fraud" element={<Navigate to="/?kind=aml_triage" replace />} />
+              <Route path="copilot" element={<Navigate to="/documents/assistant" replace />} />
+              <Route path="audit" element={<Navigate to="/settings/audit" replace />} />
+              <Route path="models" element={<Navigate to="/settings/quality" replace />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   </StrictMode>,
 );

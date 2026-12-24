@@ -132,7 +132,7 @@ def bank_details_check(state: State) -> dict:
         risky = result["changed_recently"]
         s.status = "warn" if risky else "ok"
         s.detail = (f"Bank account changed on {result['changed_at']}; callback "
-                    f"{'verified' if result['callback_verified'] else 'NOT verified'}; first payment held 24h"
+                    f"{'verified' if result['callback_verified'] else 'not verified'}; first payment held 24h"
                     if risky else "No recent bank account change")
     flags = ["Vendor bank account changed in the last 30 days (callback verification and approver sign-off)"] if risky else []
     return {"ctx": {"bank": result}, "flags": flags}

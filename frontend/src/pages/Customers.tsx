@@ -1,98 +1,86 @@
-import { Search } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { Alert } from "../api";
-import { Badge, ErrorNote, PageHeader, ScoreBar, Spinner, Stat, StatusBadge } from "../components/ui";
-import { usd, when, WORKFLOW_LABEL } from "../format";
-import { useApi } from "../hooks";
+import { Link, useParams } from "react-router-dom";
+import type { Contribution } from "../api";
+import { Drivers } from "../components/CaseFile";
+import { Empty, ErrorNote, Facts, Loading, Section, Status } from "../components/ui";
+import { day, KIND, names, usd, when } from "../format";
+import { useApi, useDebounced } from "../hooks";
 
-interface C360 {
-  profile: { id: string; name: string; ssn_last4: string; state: string; customer_since: string; credit_score: number; annual_income: number; monthly_debt: number; employment_months: number; employer: string; risk_rating: string; pep: boolean; accounts: { id: string; kind: string; last4: string; balance: number; status: string }[] };
-  cashflow: { verified_monthly_income: number; monthly_spend: number; nsf_events: number; transactions: number; top_categories: { category: string; amount: number }[] };
-  transactions: { id: string; ts: string; amount: number; direction: string; merchant: string; category: string; channel: string; country: string; fraud_score: number | null }[];
-  alerts: Alert[];
-  workflows: { id: string; workflow: string; title: string; status: string; created_at: string; summary: string }[];
+interface Row { id: string; name: string; state: string; risk_rating: string; customer_since: string; open_alerts: number }
+interface Profile {
+  profile: { id: string; name: string; ssn_last4: string; state: string; customer_since: string; credit_score: number; annual_income: number; monthly_debt: number; employer: string; employment_months: number; risk_rating: string;
+    accounts: { id: string; kind: string; last4: string; balance: number }[] };
+  cashflow: { verified_monthly_income: number; monthly_spend: number; nsf_events: number };
+  network: { id: string; score: number; members: number } | null;
+  holds: { id: number; account_id: string }[];
+  transactions: { id: string; ts: string; amount: number; direction: string; merchant: string; channel: string; country: string; fraud_score: number | null }[];
+  alerts: { id: string; score: number; status: string; created_at: string; contributions: Contribution[]; transaction: { merchant: string; amount: number } }[];
+  workflows: { id: string; workflow: string; subject_id: string; title: string; status: string; summary: string | null; created_at: string }[];
 }
-
-const QUICK = ["C-1009", "C-1002", "C-1004", "C-1020", "C-1033"];
 
 export default function Customers() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const [query, setQuery] = useState(id ?? "");
-  const { data, error, loading } = useApi<C360>(id ? `/api/customers/${id}` : null);
-
+  const [q, setQ] = useState("");
+  const term = useDebounced(q, 200);
+  const { data, stale, error, reload } = useApi<Row[]>(`/api/customers?limit=100&q=${encodeURIComponent(term)}`);
+  const rows = data ?? stale;
   return (
-    <div className="fade-in">
-      <PageHeader title="Customer 360" subtitle="Masked profile, accounts, cash flow, activity, alerts and workflow history. Every view is written to the audit log." />
-      <form onSubmit={(e) => { e.preventDefault(); if (query) navigate(`/customers/${query.trim().toUpperCase()}`); }} className="mb-6 flex flex-wrap items-center gap-2">
-        <div className="relative w-64"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input className="input pl-9" placeholder="Customer ID, e.g. C-1009" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-        <button className="btn-primary">Open</button>
-        <span className="ml-2 text-xs text-slate-500">Try:</span>
-        {QUICK.map((q) => <Link key={q} to={`/customers/${q}`} className="mono rounded-full border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:border-brand-300">{q}</Link>)}
-      </form>
-      <ErrorNote error={error} />
-      {loading && <Spinner />}
-      {data && (
-        <div className="space-y-6">
-          <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
-            <div className="flex items-center gap-4">
-              <div className="grid h-12 w-12 place-items-center rounded-full bg-brand-600 text-lg font-semibold text-white">{data.profile.name.split(" ").map((p) => p[0]).join("")}</div>
-              <div>
-                <div className="text-lg font-semibold">{data.profile.name}</div>
-                <div className="text-xs text-slate-500"><span className="mono">{data.profile.id}</span> · SSN ***-**-{data.profile.ssn_last4} · {data.profile.state} · customer since {data.profile.customer_since}</div>
-              </div>
-            </div>
-            <div className="flex gap-2"><Badge tone={data.profile.risk_rating === "high" ? "red" : data.profile.risk_rating === "medium" ? "amber" : "green"}>KYC risk: {data.profile.risk_rating}</Badge>{data.profile.pep && <Badge tone="violet">PEP</Badge>}</div>
-          </div>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Credit score" value={data.profile.credit_score} hint={`${data.profile.employer}, ${data.profile.employment_months} months`} />
-            <Stat label="Verified income" value={`${usd(data.cashflow.verified_monthly_income)}/mo`} hint={`Stated ${usd(data.profile.annual_income)}/yr`} />
-            <Stat label="Spend" value={`${usd(data.cashflow.monthly_spend)}/mo`} hint={`${data.cashflow.transactions} transactions in 90 days`} />
-            <Stat label="NSF events (90d)" value={data.cashflow.nsf_events} hint={`Debt obligations ${usd(data.profile.monthly_debt)}/mo`} />
-          </div>
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="card p-5">
-              <h2 className="text-sm font-semibold">Accounts</h2>
-              <ul className="mt-3 divide-y divide-slate-100">
-                {data.profile.accounts.map((a) => <li key={a.id} className="flex items-center justify-between py-2 text-sm"><span className="capitalize">{a.kind} <span className="mono text-xs text-slate-400">••{a.last4}</span></span><span className="tabular-nums font-medium">{usd(a.balance, 2)}</span></li>)}
-              </ul>
-              <h2 className="mt-5 text-sm font-semibold">Top spending (90d)</h2>
-              <div className="mt-2 h-40">
-                <ResponsiveContainer><BarChart data={data.cashflow.top_categories} layout="vertical" margin={{ left: 0, right: 8 }}><XAxis type="number" hide /><YAxis type="category" dataKey="category" width={90} tick={{ fontSize: 11 }} /><Tooltip formatter={(v: number) => usd(v)} /><Bar dataKey="amount" fill="#6366f1" radius={3} /></BarChart></ResponsiveContainer>
-              </div>
-            </div>
-            <div className="card overflow-hidden lg:col-span-2">
-              <h2 className="border-b border-slate-100 px-5 py-3 text-sm font-semibold">Recent activity</h2>
-              <div className="max-h-96 overflow-y-auto">
-                <table className="w-full text-sm">
-                  <tbody className="divide-y divide-slate-100">
-                    {data.transactions.slice(0, 60).map((t) => (
-                      <tr key={t.id}>
-                        <td className="whitespace-nowrap px-5 py-2 text-xs text-slate-500">{when(t.ts)}</td>
-                        <td className="px-3"><div className="text-slate-800">{t.merchant}</div><div className="text-xs text-slate-500">{t.category.replace("_", " ")} · {t.channel.replace("_", " ")} · {t.country}</div></td>
-                        <td className={`px-3 text-right tabular-nums ${t.direction === "credit" ? "text-emerald-600" : ""}`}>{t.direction === "credit" ? "+" : ""}{usd(Math.abs(t.amount), 2)}</td>
-                        <td className="px-5">{t.fraud_score != null && <ScoreBar score={t.fraud_score} />}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="card">
-              <h2 className="border-b border-slate-100 px-5 py-3 text-sm font-semibold">Alerts ({data.alerts.length})</h2>
-              <ul className="divide-y divide-slate-100">{data.alerts.map((a) => <li key={a.id} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"><span className="truncate">{usd(a.transaction.amount, 2)} · {a.transaction.merchant}</span><span className="flex items-center gap-3"><ScoreBar score={a.score} /><StatusBadge status={a.status} /></span></li>)}{!data.alerts.length && <li className="px-5 py-4 text-sm text-slate-500">No alerts.</li>}</ul>
-            </div>
-            <div className="card">
-              <h2 className="border-b border-slate-100 px-5 py-3 text-sm font-semibold">Workflow history</h2>
-              <ul className="divide-y divide-slate-100">{data.workflows.map((w) => <li key={w.id} className="px-5 py-2.5"><Link to={`/workflows/${w.id}`} className="flex items-center justify-between gap-3 text-sm hover:text-brand-700"><span className="truncate">{WORKFLOW_LABEL[w.workflow]}: {w.title}</span><StatusBadge status={w.status} /></Link></li>)}{!data.workflows.length && <li className="px-5 py-4 text-sm text-slate-500">No workflows.</li>}</ul>
-            </div>
-          </div>
-        </div>
-      )}
+    <div className="flex h-full">
+      <section aria-label="Customers" className={`flex w-full flex-col night lg:w-[300px] lg:shrink-0 ${id ? "max-lg:hidden" : ""}`}>
+        <div className="p-3"><h1 className="sr-only">Customers</h1><input type="search" className="field" placeholder="Name or id" aria-label="Search customers" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <ErrorNote error={error} retry={reload} />
+        <ul className="bands min-h-0 flex-1 overflow-y-auto">
+          {!rows && !error && <Loading lines={12} />}
+          {rows?.length === 0 && <Empty>No customer matches</Empty>}
+          {rows?.map((c) => (
+            <li key={c.id} className=""><Link to={`/customers/${c.id}`} aria-current={c.id === id ? "true" : undefined} className={`flex justify-between gap-3 px-3 py-2 -outline-offset-2 ${c.id === id ? "marked" : "hover:bg-sheet"}`}>
+              <span className="min-w-0 truncate"><span className="font-medium">{c.name}</span><span className="block font-mono text-sm text-mute">{c.id}</span></span>
+              {c.open_alerts > 0 && <span className="shrink-0 text-sm text-warn">{c.open_alerts} {c.open_alerts === 1 ? "alert" : "alerts"}</span>}</Link></li>
+          ))}
+        </ul>
+      </section>
+      <div className={`min-w-0 flex-1 overflow-y-auto ${id ? "" : "max-lg:hidden"}`}>{id ? <Detail key={id} id={id} /> : <Empty>Select a customer</Empty>}</div>
     </div>
+  );
+}
+
+function Detail({ id }: { id: string }) {
+  const { data, error, reload } = useApi<Profile>(`/api/customers/${id}`);
+  const [scored, setScored] = useState(false);
+  if (error) return <div className="p-4"><ErrorNote error={error} retry={reload} /></div>;
+  if (!data) return <Loading />;
+  const p = data.profile, held = new Set(data.holds.map((h) => h.account_id));
+  const txns = scored ? data.transactions.filter((t) => (t.fraud_score ?? 0) >= 0.1) : data.transactions;
+  return (
+    <article className="mx-auto max-w-5xl px-4 py-4 lg:px-6">
+      <Link to="/customers" className="link mb-3 inline-flex min-h-8 items-center lg:hidden">All customers</Link>
+      <header className="mb-5"><h2 className="text-xl">{p.name}</h2><p className="text-mute"><span className="font-mono text-sm">{p.id}</span>, {p.state}, customer since {p.customer_since}</p></header>
+      <Section title="Profile" aside={data.network && <Link className="link" to={`/networks/${data.network.id}`}>{data.network.members} linked customers, score {data.network.score}</Link>}>
+        <Facts items={[
+          { label: "Risk rating", value: <span className="capitalize">{p.risk_rating}</span> }, { label: "Credit score", value: p.credit_score }, { label: "SSN", value: `ends ${p.ssn_last4}` },
+          { label: "Stated income", value: `${usd(p.annual_income)} a year` }, { label: "Verified income", value: `${usd(data.cashflow.verified_monthly_income)} a month` }, { label: "Spending", value: `${usd(data.cashflow.monthly_spend)} a month` },
+          { label: "Debt payments", value: `${usd(p.monthly_debt)} a month` }, { label: "Employer", value: `${p.employer}, ${p.employment_months} months` }, { label: "NSF events, 90 days", value: data.cashflow.nsf_events },
+        ]} />
+      </Section>
+      <Section title="Accounts">
+        <table className="w-full max-w-xl"><tbody>{p.accounts.map((a) => (
+          <tr key={a.id}><td className="cell capitalize">{a.kind}</td><td className="cell">ends {a.last4}</td><td className="cell text-sm font-medium text-bad">{held.has(a.id) && "On hold"}</td><td className="cell text-right">{usd(a.balance, 2)}</td></tr>
+        ))}</tbody></table>
+      </Section>
+      {data.workflows.length > 0 && <Section title="Cases"><ul className="bands">{data.workflows.map((w) => (
+        <li key={w.id} className="px-2 py-2"><div className="flex justify-between gap-3"><Link className="link min-w-0 truncate" to={`/cases/${w.workflow}/${w.subject_id}`}>{KIND[w.workflow]}: {w.title}</Link><Status value={w.status} /></div>{w.summary && <p className="text-sm text-mute">{names(w.summary)}</p>}</li>
+      ))}</ul></Section>}
+      {data.alerts.length > 0 && <Section title="Alerts"><ul className="bands">{data.alerts.map((a) => (
+        <li key={a.id} className=""><details><summary className="flex list-none justify-between gap-3 px-2 py-2 hover:bg-rule [&::-webkit-details-marker]:hidden"><span className="min-w-0 truncate">{a.transaction.merchant}, {usd(a.transaction.amount, 2)}</span><span className="shrink-0 text-mute">{day(a.created_at)}<span className="ml-4 inline-block w-8 text-right font-medium text-ink">{a.score.toFixed(2)}</span></span></summary>
+          <div className="px-2 pb-4"><Drivers items={a.contributions} /><Link className="link mt-3 inline-block" to={`/cases/aml_triage/${a.id}`}>Open case</Link></div></details></li>
+      ))}</ul></Section>}
+      <Section title="Transactions" aside={<label className="flex items-center gap-2"><input type="checkbox" checked={scored} onChange={(e) => setScored(e.target.checked)} />Score 0.10 and above</label>}>
+        <div tabIndex={0} role="region" aria-label="Transactions" className="max-h-[480px] overflow-auto"><table className="w-full"><thead className="sticky top-0 bg-page"><tr><th>Date</th><th>Merchant</th><th className="max-sm:hidden">Channel</th><th className="!text-right">Amount</th><th className="!text-right">Score</th></tr></thead>
+          <tbody>{txns.map((t) => (
+            <tr key={t.id}><td className="cell whitespace-nowrap">{when(t.ts)}</td><td className="cell">{t.merchant}{t.country !== "US" && `, ${t.country}`}</td><td className="cell max-sm:hidden">{/^(ach|atm)$/.test(t.channel) ? t.channel.toUpperCase() : t.channel.replace("_", " ").replace(/^./, (c) => c.toUpperCase())}</td>
+              <td className="cell text-right">{t.direction === "credit" ? "+" : ""}{usd(Math.abs(t.amount), 2)}</td><td className={`cell text-right ${(t.fraud_score ?? 0) >= 0.3 ? "font-medium text-bad" : ""}`}>{t.fraud_score == null || t.fraud_score < 0.01 ? "" : t.fraud_score.toFixed(2)}</td></tr>
+          ))}</tbody></table>{!txns.length && <Empty>No transactions</Empty>}</div>
+      </Section>
+    </article>
   );
 }

@@ -1,111 +1,120 @@
-import { Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 
-const TONES: Record<string, string> = {
-  slate: "bg-slate-100 text-slate-700 ring-slate-200",
-  green: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  amber: "bg-amber-50 text-amber-800 ring-amber-200",
-  red: "bg-rose-50 text-rose-700 ring-rose-200",
-  blue: "bg-sky-50 text-sky-700 ring-sky-200",
-  brand: "bg-brand-50 text-brand-700 ring-brand-200",
-  violet: "bg-violet-50 text-violet-700 ring-violet-200",
+export type Tone = "ok" | "warn" | "bad" | "accent" | "mute";
+const TEXT: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", bad: "text-bad", accent: "text-ink", mute: "text-mute" };
+const DOT: Record<Tone, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", accent: "bg-ink", mute: "bg-edge" };
+
+export const STATUS: Record<string, [string, Tone]> = {
+  new: ["New", "mute"], running: ["Running", "accent"], awaiting_approval: ["To sign", "warn"], completed: ["Completed", "ok"],
+  rejected: ["Rejected", "bad"], failed: ["Failed", "bad"], expired: ["Expired", "mute"], proposed: ["Proposed", "warn"],
+  active: ["Active", "ok"], retired: ["Retired", "mute"],
 };
 
-export function Badge({ tone = "slate", children, className = "" }: { tone?: string; children: ReactNode; className?: string }) {
+export function Status({ value, text }: { value: string; text?: string }) {
+  const [label, tone] = STATUS[value] ?? [value, "mute"];
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${TONES[tone]} ${className}`}>
-      {children}
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-medium ${TEXT[tone]}`}>
+      <span className={`size-2 rounded-full ${DOT[tone]}`} aria-hidden />{text ?? label}
     </span>
   );
 }
 
-const STATUS: Record<string, [string, string]> = {
-  running: ["blue", "Running"],
-  awaiting_approval: ["amber", "Awaiting approval"],
-  completed: ["green", "Completed"],
-  rejected: ["red", "Rejected"],
-  failed: ["red", "Failed"],
-  pending: ["amber", "Pending"],
-  approved: ["green", "Approved"],
-  open: ["amber", "Open"],
-  in_review: ["blue", "In review"],
-  closed: ["slate", "Closed"],
-  sar_filed: ["violet", "SAR filed"],
+const MARK: Record<string, [string, Tone, string]> = {
+  ok: ["M3 8.5l3.2 3L13 4.5", "ok", "Passed"], warn: ["M8 3.5v5.5M8 12v.5", "warn", "Needs attention"],
+  fail: ["M4 4l8 8M12 4l-8 8", "bad", "Failed"], waiting: ["M8 4v4.5l3 1.5", "accent", "Waiting"],
 };
-
-export function StatusBadge({ status }: { status: string }) {
-  const [tone, label] = STATUS[status] ?? ["slate", status];
+export function Mark({ status }: { status: string }) {
+  const [d, tone, label] = MARK[status] ?? MARK.ok;
   return (
-    <Badge tone={tone}>
-      {status === "running" && <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-sky-500" />}
-      {label}
-    </Badge>
+    <svg viewBox="0 0 16 16" className={`mt-0.5 size-4 shrink-0 ${TEXT[tone]}`} role="img" aria-label={label}>
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
-export function RiskBadge({ risk }: { risk: string }) {
-  const tone = risk === "high" ? "red" : risk === "medium" ? "amber" : "green";
-  return <Badge tone={tone}>{risk} risk</Badge>;
-}
-
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
-      </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
-    </div>
-  );
-}
-
-export function Stat({ label, value, hint, icon }: { label: string; value: ReactNode; hint?: ReactNode; icon?: ReactNode }) {
-  return (
-    <div className="card p-4">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-500">{label}</span>
-        {icon && <span className="text-slate-400">{icon}</span>}
-      </div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{value}</div>
-      {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
-    </div>
-  );
-}
-
-export function Spinner({ label = "Loading" }: { label?: string }) {
-  return (
-    <div className="flex items-center gap-2 p-6 text-sm text-slate-500">
-      <Loader2 className="h-4 w-4 animate-spin" /> {label}...
-    </div>
-  );
-}
-
-export function ErrorNote({ error }: { error: string | null }) {
+export function ErrorNote({ error, retry }: { error: string | null | undefined; retry?: () => void }) {
   if (!error) return null;
-  return <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>;
-}
-
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="p-8 text-center text-sm text-slate-500">{children}</div>;
-}
-
-export function ScoreBar({ score }: { score: number }) {
-  const color = score >= 0.8 ? "bg-rose-500" : score >= 0.5 ? "bg-amber-500" : "bg-sky-500";
   return (
-    <div className="flex items-center gap-2">
-      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
-        <div className={`h-full ${color}`} style={{ width: `${Math.round(score * 100)}%` }} />
-      </div>
-      <span className="mono text-xs tabular-nums text-slate-700">{score.toFixed(2)}</span>
+    <div role="alert" className="flex items-center justify-between gap-3 bg-bad-soft px-3 py-2 text-bad">
+      <span className="min-w-0 break-words">{error}</span>
+      {retry && <button className="btn" onClick={retry}>Try again</button>}
     </div>
   );
 }
 
-export function JsonBlock({ data }: { data: unknown }) {
+export const Empty = ({ children }: { children: ReactNode }) => <div className="px-4 py-10 text-center text-mute">{children}</div>;
+
+export function Loading({ lines = 6 }: { lines?: number }) {
   return (
-    <pre className="mono max-h-80 overflow-auto rounded-lg bg-ink-950 p-3 text-[11px] leading-relaxed text-slate-200">
-      {JSON.stringify(data, null, 2)}
-    </pre>
+    <div className="space-y-3 p-4" role="status" aria-label="Loading">
+      {Array.from({ length: lines }, (_, i) => <div key={i} className="h-4 bg-band" style={{ width: `${90 - (i % 3) * 18}%` }} />)}
+    </div>
+  );
+}
+
+export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="pb-7">
+      <div className="mb-2 flex min-h-8 border-b-2 border-ink flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="text-lg">{title}</h2>{aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Facts({ items }: { items: { label: string; value: ReactNode }[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+      {items.map((f) => (
+        <div key={f.label} className="min-w-0"><dt className="text-sm text-mute">{f.label}</dt><dd className="break-words">{f.value}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+export function Label({ text, children, className = "" }: { text: string; children: ReactNode; className?: string }) {
+  return <label className={`block min-w-0 ${className}`}><span className="mb-1 block text-sm text-mute">{text}</span>{children}</label>;
+}
+
+export function Tabs<T extends string>({ value, items, onChange, label }: { value: T; items: [T, string, number?][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="flex" role="group" aria-label={label}>
+      {items.map(([key, text, count]) => (
+        <button key={key} aria-pressed={value === key} onClick={() => onChange(key)}
+          className={`h-8 px-3 max-md:h-10 ${value === key ? "marked font-medium" : "text-mute hover:bg-band hover:text-ink"}`}>
+          {text}{count != null && <span className="ml-1.5 opacity-75">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- toast, with an optional undo
+
+interface Toast { id: number; text: string; undo?: () => void }
+const ToastContext = createContext<(text: string, undo?: () => void) => void>(() => undefined);
+export const useToast = () => useContext(ToastContext);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toast, setToast] = useState<Toast | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const show = useCallback((text: string, undo?: () => void) => {
+    clearTimeout(timer.current);
+    setToast({ id: Date.now(), text, undo });
+    timer.current = setTimeout(() => setToast(null), undo ? 10_000 : 5_000);
+  }, []);
+  return (
+    <ToastContext.Provider value={show}>
+      {children}
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-14 max-md:bottom-24 z-50 flex justify-center">
+        {toast && (
+          <div className="pointer-events-auto flex items-center gap-4 night px-4 py-2.5">
+            {toast.text}
+            {toast.undo && <button className="font-medium underline underline-offset-2" onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button>}
+          </div>
+        )}
+      </div>
+    </ToastContext.Provider>
   );
 }
