@@ -72,7 +72,8 @@ def ingest(body: TxnIn, request: Request, idempotency_key: str | None = Header(d
                  resource_id=txn.id, ip=client_ip(request),
                  details={"score": result["score"], "alert": alert_row.id if alert_row else None})
     return {"transaction_id": txn.id, "score": result["score"], "alert_id": alert_row.id if alert_row else None,
-            "base_log_odds": result["base_log_odds"],
+            "base_log_odds": result["base_log_odds"], "decision": result["decision"],
+            "policy_version": result["policy_version"],
             "contributions": [c | {"text": describe(c)} for c in result["contributions"]]}
 
 

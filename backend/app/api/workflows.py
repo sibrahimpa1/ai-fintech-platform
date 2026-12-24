@@ -7,23 +7,36 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import authority
 from app.db import get_db
 from app.models import Approval, FraudAlert, Invoice, LoanApplication, WorkflowRun
 from app.security.auth import Principal, client_ip, require
-from app.workflows import engine
+from app.workflows import conditions, engine
 from app.workflows.history import _title
 
 router = APIRouter(prefix="/api", tags=["workflows"])
 
 
-def _approval(a: Approval) -> dict:
-    return {"id": a.id, "run_id": a.run_id, "action": a.action, "reasons": a.reasons, "required_role": a.required_role,
-            "amount": a.amount, "status": a.status, "requested_by": a.requested_by, "requested_at": a.requested_at,
-            "decided_by": a.decided_by, "decided_at": a.decided_at, "comment": a.comment,
-            "workflow": a.run.workflow, "title": a.run.title, "risk_level": a.run.risk_level}
+def _approval(a: Approval, signer: authority.Signer | None = None, db: Session | None = None) -> dict:
+    out = {"id": a.id, "run_id": a.run_id, "action": a.action, "reasons": a.reasons, "required_role": a.required_role,
+           "amount": a.amount, "status": a.status, "requested_by": a.requested_by, "requested_at": a.requested_at,
+           "decided_by": a.decided_by, "decided_at": a.decided_at, "comment": a.comment, "expires_at": a.expires_at,
+           "workflow": a.run.workflow, "title": a.run.title, "risk_level": a.run.risk_level,
+           "conditions": a.conditions or [], "draft": a.draft}
+    signed = {s.stage: s for s in a.signatures}
+    out["stages"] = [{"authority": x["authority"], "label": authority.LABELS[x["authority"]],
+                      "signature": {"signer": s.signer, "acting_for": s.acting_for, "decision": s.decision,
+                                    "comment": s.comment, "signed_at": s.signed_at} if (s := signed.get(i)) else None,
+                      "holders": authority.holders(db, x["authority"], a.amount) if db and i not in signed else []}
+                     for i, x in enumerate(a.stages or [])]
+    if signer is not None and a.status == "pending":
+        can = signer.check(a)
+        out |= {"can_sign": can.ok, "why_not": can.reason, "signing_for": can.acting_for}
+    return out
 
 
-def _run(r: WorkflowRun, detail: bool = False) -> dict:
+def _run(r: WorkflowRun, detail: bool = False, signer: authority.Signer | None = None,
+         db: Session | None = None) -> dict:
     out = {"id": r.id, "workflow": r.workflow, "workflow_title": engine.TITLES[r.workflow], "subject_id": r.subject_id,
            "title": r.title, "status": r.status, "risk_level": r.risk_level, "summary": r.summary,
            "provider": r.provider, "created_by": r.created_by, "created_at": r.created_at, "updated_at": r.updated_at,
@@ -33,7 +46,7 @@ def _run(r: WorkflowRun, detail: bool = False) -> dict:
         out["steps"] = [{"ord": s.ord, "node": s.node, "label": s.label, "kind": s.kind, "status": s.status,
                          "detail": s.detail, "data": s.data, "duration_ms": s.duration_ms, "created_at": s.created_at}
                         for s in r.steps]
-        out["approvals"] = [_approval(a) for a in r.approvals]
+        out["approvals"] = [_approval(a, signer, db) for a in r.approvals]
     return out
 
 
@@ -51,7 +64,8 @@ def list_runs(workflow: str | None = None, status: str | None = None, limit: int
 @router.get("/workflows/subjects")
 def startable(db: Session = Depends(get_db), user: Principal = Depends(require("workflows:read"))):
     """Cases that have not been processed yet, per workflow."""
-    started = {(r.workflow, r.subject_id) for r in db.execute(select(WorkflowRun)).scalars()}
+    started = {(r.workflow, r.subject_id) for r in
+               db.execute(select(WorkflowRun).where(WorkflowRun.case_key.is_not(None))).scalars()}
     loans = db.execute(select(LoanApplication).where(LoanApplication.status == "submitted")).scalars()
     invoices = db.execute(select(Invoice).where(Invoice.status == "received")).scalars()
     alerts = db.execute(select(FraudAlert).where(FraudAlert.status == "open")
@@ -71,11 +85,11 @@ def get_run(run_id: str, db: Session = Depends(get_db), user: Principal = Depend
     run = db.get(WorkflowRun, run_id)
     if run is None:
         raise HTTPException(404, "run not found")
-    return _run(run, detail=True)
+    return _run(run, detail=True, signer=authority.Signer(db, user), db=db)
 
 
 class StartIn(BaseModel):
-    workflow: str = Field(pattern="^(loan_review|vendor_payment|aml_triage)$")
+    workflow: str = Field(pattern="^(loan_review|vendor_payment|aml_triage|network_case)$")
     subject_id: str = Field(min_length=3, max_length=40)
 
 
@@ -92,6 +106,26 @@ def start_run(body: StartIn, background: BackgroundTasks, db: Session = Depends(
         raise HTTPException(409, "this case already has a workflow run") from exc
     background.add_task(engine.drive, run.id, run.lease_token)
     return _run(run)
+
+
+class BulkIn(BaseModel):
+    items: list[StartIn] = Field(min_length=1, max_length=25)
+
+
+@router.post("/workflows/bulk", status_code=202)
+def start_many(body: BulkIn, background: BackgroundTasks, db: Session = Depends(get_db),
+               user: Principal = Depends(require("workflows:start"))):
+    """Start several cases. One that is gone or already taken does not stop the others."""
+    started, skipped = [], []
+    for item in body.items:
+        try:
+            run = engine.create_run(db, item.workflow, item.subject_id, user, _title(db, item.workflow, item.subject_id))
+        except (AttributeError, engine.CaseBusy):
+            skipped.append(item.subject_id)
+            continue
+        started.append(run.id)
+        background.add_task(engine.drive, run.id, run.lease_token)
+    return {"started": started, "skipped": skipped}
 
 
 @router.post("/workflows/{run_id}/retry", status_code=202)
@@ -114,19 +148,70 @@ def list_approvals(status: str = "pending", db: Session = Depends(get_db),
     q = select(Approval).order_by(Approval.requested_at.desc() if status != "pending" else Approval.requested_at)
     if status != "all":
         q = q.where(Approval.status == status)
-    return [_approval(a) for a in db.execute(q.limit(200)).scalars()]
+    signer = authority.Signer(db, user)
+    return [_approval(a, signer) for a in db.execute(q.limit(200)).scalars()]
 
 
 class DecisionIn(BaseModel):
     decision: str = Field(pattern="^(approved|rejected)$")
     comment: str | None = Field(default=None, max_length=1000)
+    draft_version: int | None = None  # the version of the narrative the signer read
 
 
 @router.post("/approvals/{approval_id}/decision")
 def decide(approval_id: str, body: DecisionIn, request: Request, db: Session = Depends(get_db),
            user: Principal = Depends(require("approvals:decide"))):
     try:
-        approval = engine.decide(db, approval_id, user, body.decision, body.comment, client_ip(request))
+        approval = engine.decide(db, approval_id, user, body.decision, body.comment, client_ip(request),
+                                 body.draft_version)
     except engine.ApprovalError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     return _approval(approval) | {"run": _run(approval.run)}
+
+
+class CallbackIn(BaseModel):
+    contact: str = Field(min_length=2, max_length=120)
+    confirmed: bool
+
+
+class FactorIn(BaseModel):
+    factor: str = Field(max_length=40)
+
+
+class ClaimIn(BaseModel):
+    text: str = Field(max_length=2_000)
+    evidence: list[str] = Field(default=[], max_length=60)
+
+
+class DraftIn(BaseModel):
+    version: int
+    claims: list[ClaimIn] = Field(min_length=1, max_length=40)
+
+
+def _changed(db: Session, user: Principal, change, *args) -> dict:
+    try:
+        approval = change(db, *args)
+    except engine.ApprovalError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _approval(approval, authority.Signer(db, user), db)
+
+
+@router.post("/approvals/{approval_id}/callback")
+def callback(approval_id: str, body: CallbackIn, request: Request, db: Session = Depends(get_db),
+             user: Principal = Depends(require("workflows:start"))):
+    """Record the call to the vendor's number on file. Whoever records it cannot sign the payment."""
+    return _changed(db, user, conditions.record_callback, approval_id, user, body.contact.strip(), body.confirmed,
+                    client_ip(request))
+
+
+@router.post("/approvals/{approval_id}/factor")
+def factor(approval_id: str, body: FactorIn, request: Request, db: Session = Depends(get_db),
+           user: Principal = Depends(require("workflows:start"))):
+    return _changed(db, user, conditions.set_factor, approval_id, user, body.factor, client_ip(request))
+
+
+@router.put("/approvals/{approval_id}/draft")
+def edit_draft(approval_id: str, body: DraftIn, request: Request, db: Session = Depends(get_db),
+               user: Principal = Depends(require("workflows:start"))):
+    return _changed(db, user, conditions.edit_draft, approval_id, user, body.version,
+                    [c.model_dump() for c in body.claims], client_ip(request))

@@ -13,7 +13,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app.api import audit, auth, copilot, documents, fraud, metrics, workflows
+from app.api import (
+    audit,
+    auth,
+    authority,
+    cases,
+    copilot,
+    documents,
+    fraud,
+    fraud_policy,
+    metrics,
+    networks,
+    workflows,
+)
 from app.bank.service import NotFound
 from app.config import get_settings
 from app.db import SessionLocal, get_engine, init_db
@@ -159,7 +171,7 @@ def health():
             "database": "postgres" if s.is_postgres else "sqlite", "auth_provider": s.auth_provider}
 
 
-for module in (auth, documents, workflows, fraud, audit, metrics, copilot):
+for module in (auth, cases, workflows, networks, fraud, fraud_policy, authority, documents, copilot, metrics, audit):
     app.include_router(module.router)
 
 if FRONTEND_DIST.exists():

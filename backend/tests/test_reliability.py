@@ -19,7 +19,7 @@ from app.workflows.history import start
 
 ANALYST = Principal("maya.analyst@ledgerline.example", "Maya Okafor", "analyst")
 APPROVER = Principal("theo.approver@ledgerline.example", "Theo Lindqvist", "approver")
-SECOND = Principal("second.approver@ledgerline.example", "Second Approver", "approver")
+SECOND = Principal("nadia.controller@ledgerline.example", "Nadia Brandt", "approver")
 
 
 @pytest.fixture

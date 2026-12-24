@@ -9,7 +9,10 @@ Design rules for financial workflows:
 - Approval pauses the graph with `interrupt()`. State is checkpointed (Postgres in
   production, SQLite locally), so a run waiting for approval survives restarts and
   deploys, and resumes exactly where it stopped when an approver decides.
-- Segregation of duties: the person who started a run cannot approve it.
+- Segregation of duties: the person who started a run cannot approve it. Who can is decided by
+  the approval matrix (app/authority.py), one signature per stage.
+- An approval covers the records as they were when it was requested, for a limited time. If they
+  change or the time runs out, it is void and the case has to be evaluated again.
 - A run is owned by one worker at a time through a lease in the database. If the process dies,
   the lease lapses and the recovery loop continues from the last checkpoint. A step can
   therefore run twice, so every step with an outside effect is idempotent.
@@ -34,11 +37,12 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from app import clock
+from app import authority, clock
+from app.bank import service
 from app.config import get_settings
 from app.db import SessionLocal
 from app.llm.client import LLMError, LLMGateway
-from app.models import Approval, WorkflowRun, WorkflowStep, utcnow
+from app.models import Approval, FraudAlert, Signature, WorkflowRun, WorkflowStep, utcnow
 from app.security import audit
 from app.security.auth import Principal
 
@@ -143,8 +147,9 @@ def llm() -> LLMGateway:
 
 # ---------------------------------------------------------------- approval node
 
-def approval_node(action_for: Callable[[State], tuple[str, str, float | None]]):
-    """Build the human-approval node. `action_for(state)` -> (action, required_role, amount)."""
+def approval_node(request_for: Callable[[State, Session], dict]):
+    """Build the human-approval node. `request_for(state, db)` returns `action`, `amount` and
+    `stages`, and optionally `conditions`, `draft` and `days`."""
 
     def request_approval(state: State) -> dict:
         db = SessionLocal()
@@ -152,23 +157,31 @@ def approval_node(action_for: Callable[[State], tuple[str, str, float | None]]):
             run_id = state["run_id"]
             approval = db.execute(select(Approval).where(Approval.run_id == run_id)).scalar_one_or_none()
             if approval is None:
-                action, role, amount = action_for(state)
+                req = request_for(state, db)
+                action, first = req["action"], req["stages"][0]["authority"]
+                role = "admin" if first == "compliance" else "approver"
+                run = db.get(WorkflowRun, run_id)
+                now = clock.now()
                 with audit.serialized(db):
                     approval = Approval(run_id=run_id, action=action, reasons=state.get("flags", []) +
-                                        state.get("blockers", []), required_role=role, amount=amount,
-                                        requested_by=state["actor"])
+                                        state.get("blockers", []), required_role=role, amount=req.get("amount"),
+                                        requested_by=state["actor"], stages=req["stages"],
+                                        conditions=req.get("conditions", []), draft=req.get("draft"),
+                                        fingerprint=service.fingerprint(db, run.workflow, run.subject_id),
+                                        requested_at=now, expires_at=clock.add_business_days(
+                                            now, req.get("days") or get_settings().approval_days))
                     db.add(approval)
-                    run = db.get(WorkflowRun, run_id)
                     run.status = "awaiting_approval"
                     run.risk_level = "high" if (state.get("blockers") or role == "admin") else "medium"
                     db.flush()
                     audit.record(db, actor="workflow-engine", role="system", action="approval.requested",
                                  resource_type="workflow_run", resource_id=run_id,
-                                 details={"approval_id": approval.id, "action": action, "required_role": role,
+                                 details={"approval_id": approval.id, "action": action,
+                                          "stages": [x["authority"] for x in req["stages"]],
                                           "reasons": approval.reasons})
                 with step(state, "request_approval", "Human approval required", "approval") as s:
                     s.status = "waiting"
-                    s.detail = f"{action} (requires {role})"
+                    s.detail = f"{action} ({', then '.join(authority.LABELS[x['authority']] for x in req['stages'])})"
                     s.data = {"approval_id": approval.id, "reasons": approval.reasons, "required_role": role}
             approval_id = approval.id
         finally:
@@ -202,6 +215,7 @@ TITLES = {
     "loan_review": "Personal loan review",
     "vendor_payment": "Vendor invoice payment",
     "aml_triage": "Transaction-monitoring alert triage",
+    "network_case": "Network investigation",
 }
 
 
@@ -216,7 +230,7 @@ def register(name: str):
 def graph(name: str):
     with _lock:
         if name not in _GRAPHS:
-            from app.workflows import aml_triage, loan_review, vendor_payment  # noqa: F401  (register)
+            from app.workflows import aml_triage, loan_review, network_case, vendor_payment  # noqa: F401  (register)
 
             _GRAPHS[name] = _builders[name]().compile(checkpointer=checkpointer())
         return _GRAPHS[name]
@@ -317,7 +331,8 @@ def _next_input(run: WorkflowRun, approval: Approval | None, snapshot) -> tuple[
     if any(task.interrupts for task in snapshot.tasks):
         if approval is None or approval.status == "pending":
             return False, None
-        return True, Command(resume={"decision": approval.status, "by": approval.decided_by,
+        signers = [s.signer for s in approval.signatures if s.decision == approval.status]
+        return True, Command(resume={"decision": approval.status, "by": " and ".join(signers) or approval.decided_by,
                                      "role": approval.decided_role or "approver", "comment": approval.comment})
     return bool(snapshot.next), None
 
@@ -331,6 +346,8 @@ def drive(run_id: str, token: str | None = None) -> bool:
     with SessionLocal() as db:
         run = db.get(WorkflowRun, run_id)
         approval = db.execute(select(Approval).where(Approval.run_id == run_id)).scalar_one_or_none()
+        if approval is not None:
+            _ = approval.signatures  # read below, after this session is closed
         attempts = run.attempts or 1
         workflow = run.workflow
     try:
@@ -409,6 +426,7 @@ class RecoveryLoop:
         while not self._stop.wait(get_settings().recovery_interval_seconds):
             try:
                 recover()
+                expire_overdue()
             except Exception:
                 log.exception("recovery pass failed")
 
@@ -436,57 +454,145 @@ def _deny(db: Session, approval: Approval, user: Principal, ip: str | None, reas
 
 
 def decide(db: Session, approval_id: str, user: Principal, decision: str, comment: str | None,
-           ip: str | None = None) -> Approval:
-    approval = db.get(Approval, approval_id)
-    if approval is None:
-        raise ApprovalError(404, "approval not found")
+           ip: str | None = None, draft_version: int | None = None) -> Approval:
+    """Record one person's signature. The run continues once the last stage is signed or anyone
+    rejects."""
     if decision not in ("approved", "rejected"):
         raise ApprovalError(422, "decision must be approved or rejected")
-    allowed = {"approver": {"approver", "admin"}, "admin": {"admin"}}[approval.required_role]
-    if user.role not in allowed:
-        _deny(db, approval, user, ip, f"requires {approval.required_role}",
-              f"this action requires the {approval.required_role} role")
-    if user.email in (approval.requested_by, approval.run.created_by):
-        _deny(db, approval, user, ip, "segregation of duties: cannot approve own request",
-              "segregation of duties: you cannot approve a run you started")
-    if decision == "rejected" and not (comment or "").strip():
-        raise ApprovalError(422, "a comment is required when rejecting")
-
-    run_id, token = approval.run_id, uuid.uuid4().hex
+    token = None
     with audit.serialized(db):
-        # One statement decides who was first. Two approvers clicking at the same moment both
-        # read "pending"; only one of these updates matches a row.
-        won = db.execute(update(Approval).where(Approval.id == approval_id, Approval.status == "pending")
-                         .values(status=decision, decided_by=user.email, decided_role=user.role,
-                                 decided_at=utcnow(), comment=comment)
-                         .execution_options(synchronize_session=False)).rowcount
-        if not won:
+        # Everything below reads and writes while holding the writer lock, so of two people who
+        # click at the same moment, the second one sees the first one's signature.
+        try:
+            approval = _pending(db, approval_id)
+            can = authority.Signer(db, user).check(approval)
+            if not can.ok:
+                _deny(db, approval, user, ip, can.reason, can.reason)
+            if decision == "rejected" and not (comment or "").strip():
+                raise ApprovalError(422, "a comment is required when rejecting")
+            if decision == "approved":
+                _ready_to_approve(db, approval, draft_version)
+            db.add(Signature(approval_id=approval.id, stage=can.stage, authority=can.authority, signer=user.email,
+                             acting_for=can.acting_for, decision=decision, comment=comment, signed_at=utcnow(),
+                             draft_version=(approval.draft or {}).get("version")))
+            final = decision == "rejected" or can.stage + 1 >= len(approval.stages or [None])
+            run_id = approval.run_id
+            if final:
+                token = uuid.uuid4().hex
+                approval.status, approval.decided_by, approval.decided_role = decision, user.email, user.role
+                approval.decided_at, approval.comment = utcnow(), comment
+                run = approval.run
+                run.status, run.attempts, run.lease_token = "running", 0, token
+                run.lease_until = clock.wall() + timedelta(seconds=get_settings().lease_seconds)
+            else:
+                following = approval.stages[can.stage + 1]["authority"]
+                approval.required_role = "admin" if following == "compliance" else "approver"
+            try:
+                db.flush()
+            except IntegrityError as exc:
+                raise ApprovalError(409, "someone else has just signed this") from exc
+            audit.record(db, actor=user.email, role=user.role, ip=ip, resource_type="approval", resource_id=approval_id,
+                         action=f"approval.{decision}" if final else "approval.signed",
+                         details={"run_id": run_id, "action": approval.action, "comment": comment,
+                                  "amount": approval.amount, "authority": can.authority, "acting_for": can.acting_for,
+                                  "stage": can.stage + 1, "of": len(approval.stages or [None])})
+        except ApprovalError:
             db.rollback()
-            raise ApprovalError(409, f"approval already {db.get(Approval, approval_id, populate_existing=True).status}")
-        db.execute(update(WorkflowRun).where(WorkflowRun.id == run_id)
-                   .values(status="running", attempts=0, lease_token=token,
-                           lease_until=clock.wall() + timedelta(seconds=get_settings().lease_seconds))
-                   .execution_options(synchronize_session=False))
-        audit.record(db, actor=user.email, role=user.role, action=f"approval.{decision}", resource_type="approval",
-                     resource_id=approval_id, ip=ip,
-                     details={"run_id": run_id, "action": approval.action, "comment": comment,
-                              "amount": approval.amount})
-    # The decision is durable from here on. If this process dies now, recovery resumes the run.
-    drive(run_id, token)
+            raise
+    if token:  # The decision is durable from here on. If this process dies now, recovery resumes the run.
+        drive(run_id, token)
     db.expire_all()
     return db.get(Approval, approval_id)
 
 
-def finish(state: State, status: str, summary: str, result: dict, risk: str | None = None) -> None:
+def _pending(db: Session, approval_id: str) -> Approval:
+    approval = db.get(Approval, approval_id, populate_existing=True)
+    if approval is None:
+        raise ApprovalError(404, "approval not found")
+    db.refresh(approval, ["signatures"])
+    if approval.status != "pending":
+        raise ApprovalError(409, f"approval already {approval.status}")
+    if approval.expires_at and clock.aware(approval.expires_at) <= clock.now():
+        _void(db, approval, "expired", "Not decided in time")
+        raise ApprovalError(409, "This approval has expired. Start the case again.")
+    return approval
+
+
+def _ready_to_approve(db: Session, approval: Approval, draft_version: int | None) -> None:
+    run = approval.run
+    if approval.fingerprint and approval.fingerprint != service.fingerprint(db, run.workflow, run.subject_id):
+        _void(db, approval, "void", "The records changed after approval was requested")
+        raise ApprovalError(409, "The records changed after this approval was requested. Start the case again.")
+    for c in approval.conditions or []:
+        if not c.get("done"):
+            raise ApprovalError(422, c.get("missing") or f"{c['label']} is missing")
+    if approval.draft:
+        if approval.draft.get("unsupported"):
+            raise ApprovalError(422, "The narrative has claims without evidence")
+        if draft_version is not None and draft_version != approval.draft["version"]:
+            raise ApprovalError(409, "The narrative was edited after you opened it. Read it again.")
+
+
+def _void(db: Session, approval: Approval, status: str, why: str) -> None:
+    """Close an approval nobody can act on and give the case back to the queue."""
+    run = approval.run
+    approval.status, approval.comment, approval.decided_at = status, why, utcnow()
+    run.status, run.summary, run.case_key, run.updated_at = "expired", why + ". The case can be started again.", None, utcnow()
+    if run.workflow == "aml_triage":
+        alert = db.get(FraudAlert, run.subject_id)
+        if alert is not None and alert.status == "in_review":
+            alert.status, alert.workflow_run_id = "open", None
+    audit.record(db, actor="workflow-engine", role="system", action=f"approval.{status}", resource_type="approval",
+                 resource_id=approval.id, details={"run_id": run.id, "reason": why})
+
+
+def expire_overdue() -> int:
+    done = 0
+    with SessionLocal() as db:
+        overdue = db.execute(select(Approval.id).where(Approval.status == "pending",
+                                                       Approval.expires_at <= clock.now())).scalars().all()
+        for approval_id in overdue:
+            with audit.serialized(db):
+                try:
+                    _pending(db, approval_id)
+                except ApprovalError:
+                    done += 1
+                finally:
+                    db.rollback()
+    return done
+
+
+def update_approval(db: Session, approval_id: str, user: Principal, action: str, change: Callable[[Approval], dict],
+                    ip: str | None = None) -> Approval:
+    """Change the conditions or the narrative of a pending approval. `change` edits it and
+    returns what to put in the audit log."""
+    with audit.serialized(db):
+        try:
+            approval = _pending(db, approval_id)
+            if approval.signatures:
+                raise ApprovalError(409, "This has already been signed once and can no longer change")
+            details = change(approval)
+            audit.record(db, actor=user.email, role=user.role, action=action, resource_type="approval",
+                         resource_id=approval_id, details=details, ip=ip)
+        except ApprovalError:
+            db.rollback()
+            raise
+    return approval
+
+
+def finish(state: State, status: str, summary: str, result: dict, risk: str | None = None,
+           reopen: bool = False) -> None:
     with SessionLocal() as db, audit.serialized(db):
         run = db.get(WorkflowRun, state["run_id"])
         run.status, run.summary, run.result = status, summary, result
         run.updated_at = utcnow()
+        if reopen:
+            run.case_key = None  # the case goes back to the queue
         if risk:
             run.risk_level = risk
         audit.record(db, actor="workflow-engine", role="system", action=f"workflow.{status}",
                      resource_type="workflow_run", resource_id=state["run_id"],
-                     details={"summary": summary[:300], **{k: v for k, v in result.items() if k != "memo"}})
+                     details={"summary": summary[:300], **{k: v for k, v in result.items() if k not in ("memo", "narrative", "notice", "claims")}})
 
 
 _citation_cache: dict[tuple, Any] = {}

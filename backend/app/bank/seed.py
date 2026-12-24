@@ -15,9 +15,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import clock
+from app.authority import seed_grants
 from app.bank import generator as gen
+from app.bank.seed_networks import seed_networks
 from app.clock import DEMO_START as NOW
 from app.fraud.features import featurize_stream, vector
+from app.fraud.policy import ensure_first
 from app.models import (
     Account,
     Customer,
@@ -42,6 +45,7 @@ DEMO_USERS = [
     ("maya.analyst@ledgerline.example", "Maya Okafor", "analyst"),
     ("theo.approver@ledgerline.example", "Theo Lindqvist", "approver"),
     ("ines.admin@ledgerline.example", "Ines Marchetti", "admin"),
+    ("nadia.controller@ledgerline.example", "Nadia Brandt", "approver"),
     ("rui.auditor@ledgerline.example", "Rui Tanaka", "auditor"),
 ]
 
@@ -84,6 +88,7 @@ INVOICES = [
     ("INV-3010", "V-209", None, 0, 18_750.00, "SLP-2026-118", True, 2, "no purchase order"),
     ("INV-3011", "V-210", "PO-7011", 960.00, 960.00, "NWC-9912", False, 2, "goods not received"),
     ("INV-3012", "V-204", "PO-7012", 3_400.00, 3_455.00, "QDS-4480", True, 1, "clean, within tolerance"),
+    ("INV-3013", "V-202", "PO-7013", 148_000.00, 148_000.00, "CCH-2026-1102", True, 2, "needs two signatures"),
 ]
 
 # (application id, customer overrides, amount, term, purpose, story)
@@ -108,9 +113,10 @@ LOANS = [
 
 
 def seed_users(db: Session) -> None:
-    if db.execute(select(func.count()).select_from(User)).scalar_one():
-        return
+    have = set(db.execute(select(User.email)).scalars())
     for email, name, role in DEMO_USERS:
+        if email in have:
+            continue
         db.add(User(email=email, name=name, role=role, password_hash=hash_password(DEMO_PASSWORD)))
     db.commit()
 
@@ -242,7 +248,13 @@ def start_demo_clock(db: Session) -> None:
 def seed_all(db: Session) -> None:
     start_demo_clock(db)
     seed_users(db)
+    seed_grants(db)
     seed_bank(db)
+    seed_networks(db)
+    if db.get(PlatformMeta, "fraud_labels_through") is None:
+        db.add(PlatformMeta(key="fraud_labels_through", value={"ts": (NOW - timedelta(hours=10)).isoformat()}))
+        db.commit()
+    ensure_first(db)
     seed_documents(db)
     from app.workflows.history import seed_history
 

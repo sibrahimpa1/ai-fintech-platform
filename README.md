@@ -102,7 +102,14 @@ Plus the **Ops Copilot**: a LangGraph tool-calling agent with read-only tools (`
 - **Tamper-evident audit log**: each event stores the hash of the previous one, and the newest hash is signed with a key the database does not hold. `GET /api/audit/verify` detects edited and deleted rows, a cut-off tail and a recomputed chain.
 - Security headers (CSP, HSTS in production, `no-store` on API responses), failed-login limits per address and per account, request size limits, and an upload cannot replace an existing policy unless asked to.
 
-### 5. Reliability
+### 5. Decisions
+- **Approval matrix.** Signatures needed follow from the amount and the written policy; each person has their own limit. Two-stage approvals need two people, and a delegation (10 business days at most) cannot be used to sign twice or to approve your own request. Approvals lapse, and are void if the records behind them change.
+- **Networks.** Customers linked by devices, contact details and transfers are scored on what they do together (money collected and passed on, money that returns to its origin, a vendor paid into a member's account). Innocent links can be excluded and restored. A network opens one case that ends in a joint filing and account holds.
+- **Fraud policy.** Thresholds are versioned. A change is replayed on labelled history with the team's review capacity, reported on days the search did not see, and takes effect after a second person approves it.
+- **Evidence.** Every claim in a SAR narrative cites evidence, and code checks its amounts, dates, counts and ids against it. Unsupported claims block the filing.
+- **Loan stress.** DTI under income loss and rising debt, and the largest amount that passes policy.
+
+### 6. Reliability
 - **One case, one decision, one payment.** A unique case key, a compare-and-swap on the decision and idempotent payment, booking and filing steps hold when two people click at once or a step runs twice.
 - **Crash recovery.** A worker holds a lease on the run it is executing. If the process dies, another one continues from the last LangGraph checkpoint. Transient failures are retried a limited number of times; a failed run can be continued from the step that failed.
 - `GET /api/ready` checks the database and the checkpoint store; `GET /api/health` is liveness only.

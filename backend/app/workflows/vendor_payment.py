@@ -1,7 +1,7 @@
 """Vendor invoice payment workflow (accounts payable).
 
     load_invoice -> extract_fields -> three_way_match -> duplicate_check -> sanctions_screen
-      -> bank_details_check -> cite_policy -> route
+      -> bank_details_check -> payee_link_check -> cite_policy -> route
          -> blocked (sanctions hit; Compliance must release)   -> request_approval -> execute
          -> rejected (duplicate invoice)                       -> execute
          -> needs approval (> $10,000, exceptions, new bank)   -> request_approval -> execute
@@ -18,6 +18,7 @@ import re
 
 from langgraph.graph import END, START, StateGraph
 
+from app import authority, networks
 from app.bank import service
 from app.config import get_settings
 from app.models import Invoice, Vendor
@@ -137,6 +138,25 @@ def bank_details_check(state: State) -> dict:
     return {"ctx": {"bank": result}, "flags": flags}
 
 
+def payee_link_check(state: State) -> dict:
+    with step(state, "payee_link_check", "Payee account against our own customers", "tool") as s:
+        result = networks.payee_link(s.db, s.db.get(Vendor, state["ctx"]["vendor"]["id"]))
+        s.data = result
+        s.status = "warn" if result["customer_account"] else "ok"
+        s.detail = "Not one of our customers' accounts"
+        flags = []
+        if result["customer_account"]:
+            s.detail = f"The vendor's bank account belongs to customer {result['customer_id']}"
+            flags = [s.detail]
+            if result["network"]:
+                s.status = "fail"
+                s.detail += f", a member of {result['network']} (score {result['network_score']})"
+                flags = [s.detail]
+            if result["held"]:
+                flags.append("The payee account is on hold")
+    return {"ctx": {"payee_link": result}, "flags": flags}
+
+
 def cite_policy(state: State) -> dict:
     with step(state, "policy_citations", "Retrieve governing policy sections (RAG)", "rag") as s:
         cites = policy_citations(state, [
@@ -182,12 +202,32 @@ def route(state: State) -> str:
     return "execute" if state["recommendation"] in ("rejected", "straight_through") else "request_approval"
 
 
-def _approval_action(state: State):
-    inv, vendor = state["ctx"]["invoice"], state["ctx"]["vendor"]
-    if state["recommendation"] == "blocked":
-        return (f"Release ${inv['amount']:,.2f} payment to {vendor['name']} after Compliance clears the sanctions "
-                "alert", "admin", inv["amount"])
-    return f"Pay ${inv['amount']:,.2f} to {vendor['name']} (invoice {inv['number']})", "approver", inv["amount"]
+def _approval_request(state: State, db) -> dict:
+    inv, vendor, link = state["ctx"]["invoice"], state["ctx"]["vendor"], state["ctx"].get("payee_link") or {}
+    settings, blocked = get_settings(), state["recommendation"] == "blocked"
+    conditions = []
+    bank = state["ctx"]["bank"]
+    if bank["changed_recently"] and not bank["callback_verified"]:
+        conditions.append({"key": "callback", "label": "Callback to the number on file", "done": False,
+                           "phone": db.get(Vendor, vendor["id"]).phone,
+                           "missing": "The bank account change has not been confirmed by callback"})
+    return {
+        "action": (f"Release ${inv['amount']:,.2f} payment to {vendor['name']} after Compliance clears the sanctions "
+                   "alert" if blocked else f"Pay ${inv['amount']:,.2f} to {vendor['name']} (invoice {inv['number']})"),
+        "amount": inv["amount"], "conditions": conditions,
+        "stages": authority.payment_stages(inv["amount"], blocked, bool(link.get("network"))),
+        "days": settings.sanctions_approval_days if blocked else settings.approval_days,
+    }
+
+
+def _release_block(db, vendor_id: str, path: str) -> str | None:
+    """Screen again at the moment of release (policy section 7): lists change while a case waits."""
+    vendor = db.get(Vendor, vendor_id)
+    if path != "blocked" and service.sanctions_screen(db, vendor.name, vendor.country)["potential_hit"]:
+        return "a new sanctions match"
+    if networks.payee_link(db, vendor)["held"]:
+        return "a hold on the payee account"
+    return None
 
 
 def execute(state: State) -> dict:
@@ -196,7 +236,12 @@ def execute(state: State) -> dict:
     with step(state, "execute", "Schedule payment / record outcome (payments API)", "action") as s:
         invoice = s.db.get(Invoice, inv["id"])
         payment = None
-        if path == "rejected":
+        cleared = path != "rejected" and (decision is None or decision["decision"] == "approved")
+        stopped_by = _release_block(s.db, vendor["id"], path) if cleared else None
+        if stopped_by:
+            outcome, status = "stopped", "rejected"
+            summary = f"Stopped at release: {stopped_by}. No payment made. The case can be started again."
+        elif path == "rejected":
             invoice.status = "rejected"
             outcome, status = "rejected", "rejected"
             summary = "Rejected automatically: duplicate invoice. No payment made."
@@ -216,7 +261,7 @@ def execute(state: State) -> dict:
         s.detail = summary
     risk = "high" if path in ("blocked", "rejected") else ("medium" if path == "approval" else "low")
     finish(state, status, summary, {"outcome": outcome, "payment": payment, "path": path, "amount": inv["amount"]},
-           risk)
+           "high" if stopped_by else risk, reopen=bool(stopped_by))
     return {}
 
 
@@ -226,13 +271,14 @@ def build() -> StateGraph:
     for name, fn in [("load_invoice", load_invoice), ("extract_fields", extract_fields),
                      ("three_way_match", three_way_match), ("duplicate_check", duplicate_check),
                      ("sanctions_screen", sanctions_screen), ("bank_details_check", bank_details_check),
+                     ("payee_link_check", payee_link_check),
                      ("cite_policy", cite_policy), ("assess", assess)]:
         g.add_node(name, fn)
-    g.add_node("request_approval", approval_node(_approval_action))
+    g.add_node("request_approval", approval_node(_approval_request))
     g.add_node("execute", execute)
     g.add_edge(START, "load_invoice")
     chain = ["load_invoice", "extract_fields", "three_way_match", "duplicate_check", "sanctions_screen",
-             "bank_details_check", "cite_policy", "assess"]
+             "bank_details_check", "payee_link_check", "cite_policy", "assess"]
     for a, b in zip(chain, chain[1:]):
         g.add_edge(a, b)
     g.add_conditional_edges("assess", route, ["request_approval", "execute"])

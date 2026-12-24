@@ -178,6 +178,15 @@ class Approval(Base):
     required_role: Mapped[str] = mapped_column(String(20), default="approver")
     amount: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # Signatures needed, in order: [{"authority": "payments_approver"}, ...] (app/authority.py)
+    stages: Mapped[list | None] = mapped_column(JSON, default=list)
+    # Facts a person has to establish before this may be approved (app/workflows/conditions.py)
+    conditions: Mapped[list | None] = mapped_column(JSON, default=list)
+    # The document being signed, when there is one: {"version": 2, "claims": [...], ...}
+    draft: Mapped[dict | None] = mapped_column(JSON)
+    # Hash of the records the approval was requested on; a change voids the request.
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     requested_by: Mapped[str] = mapped_column(String(200))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_by: Mapped[str | None] = mapped_column(String(200))
@@ -186,6 +195,47 @@ class Approval(Base):
     comment: Mapped[str | None] = mapped_column(Text)
 
     run: Mapped[WorkflowRun] = relationship(back_populates="approvals")
+    signatures: Mapped[list[Signature]] = relationship(
+        back_populates="approval", cascade="all, delete-orphan", order_by="Signature.stage"
+    )
+
+
+class Signature(Base):
+    """One person's decision on one stage of an approval."""
+
+    __tablename__ = "signatures"
+    __table_args__ = (UniqueConstraint("approval_id", "stage"), UniqueConstraint("approval_id", "signer"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    approval_id: Mapped[str] = mapped_column(ForeignKey("approvals.id", ondelete="CASCADE"), index=True)
+    stage: Mapped[int] = mapped_column(Integer)
+    authority: Mapped[str] = mapped_column(String(40))
+    signer: Mapped[str] = mapped_column(String(200))
+    acting_for: Mapped[str | None] = mapped_column(String(200))  # the delegator, if signed under a delegation
+    decision: Mapped[str] = mapped_column(String(20))
+    comment: Mapped[str | None] = mapped_column(Text)
+    draft_version: Mapped[int | None] = mapped_column(Integer)
+    signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    approval: Mapped[Approval] = relationship(back_populates="signatures")
+
+
+class AuthorityGrant(Base):
+    """What a person may sign, and up to which amount. A delegation is a grant with a parent."""
+
+    __tablename__ = "authority_grants"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_email: Mapped[str] = mapped_column(String(200), index=True)
+    authority: Mapped[str] = mapped_column(String(40))
+    limit: Mapped[float | None] = mapped_column("limit_amount", Float)  # None: no amount limit
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("authority_grants.id"))
+    reason: Mapped[str | None] = mapped_column(String(300))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(200), default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AuditEvent(Base):
@@ -248,8 +298,71 @@ class Account(Base):
     balance: Mapped[float] = mapped_column(Float)
     opened_at: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(20), default="open")
+    # Keyed hash of the account number: finds the same account elsewhere without decrypting it.
+    number_token: Mapped[str | None] = mapped_column(String(64), index=True)
 
     customer: Mapped[Customer] = relationship(back_populates="accounts")
+
+
+class AccountHold(Base):
+    """Stops money leaving to or from an account while a filing is being worked."""
+
+    __tablename__ = "account_holds"
+    __table_args__ = (UniqueConstraint("account_id", "run_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    run_id: Mapped[str] = mapped_column(String(12))
+    reason: Mapped[str] = mapped_column(String(300))
+    placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_by: Mapped[str | None] = mapped_column(String(200))
+
+
+class Device(Base):
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True)
+    label: Mapped[str] = mapped_column(String(80))
+
+
+class DeviceLogin(Base):
+    __tablename__ = "device_logins"
+
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"), primary_key=True)
+    logins: Mapped[int] = mapped_column(Integer)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Transfer(Base):
+    """Money moved between two customers of this bank."""
+
+    __tablename__ = "transfers"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    from_account: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    to_account: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    from_customer: Mapped[str] = mapped_column(String(12), index=True)
+    to_customer: Mapped[str] = mapped_column(String(12), index=True)
+    amount: Mapped[float] = mapped_column(Float)
+
+
+class NetworkExclusion(Base):
+    """An analyst's judgement that a link is innocent (a family laptop, a shared flat)."""
+
+    __tablename__ = "network_exclusions"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    ref: Mapped[str] = mapped_column(String(80), index=True)  # device:D-101 | address:<hash> | phone:<hash> | customer:C-1
+    label: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(String(300))
+    created_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_by: Mapped[str | None] = mapped_column(String(200))
 
 
 class Transaction(Base):
@@ -287,6 +400,24 @@ class FraudAlert(Base):
     transaction: Mapped[Transaction] = relationship()
 
 
+class FraudPolicy(Base):
+    """A versioned set of decision thresholds. Exactly one version is active."""
+
+    __tablename__ = "fraud_policies"
+
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    status: Mapped[str] = mapped_column(String(20), default="proposed", index=True)  # proposed | active | retired | rejected
+    review_threshold: Mapped[float] = mapped_column(Float)
+    block_threshold: Mapped[float] = mapped_column(Float)
+    min_review_amount: Mapped[float] = mapped_column(Float, default=0)
+    assumptions: Mapped[dict] = mapped_column(JSON, default=dict)
+    simulation: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[str | None] = mapped_column(String(300))
+    proposed_by: Mapped[str] = mapped_column(String(200))
+    proposed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class LoanApplication(Base):
     __tablename__ = "loan_applications"
 
@@ -311,6 +442,7 @@ class Vendor(Base):
     bank_account_last4: Mapped[str] = mapped_column(String(4))
     bank_account_changed_at: Mapped[str | None] = mapped_column(String(10))
     callback_verified: Mapped[bool] = mapped_column(Boolean, default=True)
+    bank_token: Mapped[str | None] = mapped_column(String(64), index=True)
 
 
 class PurchaseOrder(Base):

@@ -11,10 +11,13 @@ signals) goes to a human with the reasons and the policy text attached.
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 
 from langgraph.graph import END, START, StateGraph
 
+from app import authority, clock, lending
 from app.bank import service
+from app.evidence import Evidence, draft
 from app.config import get_settings
 from app.models import LoanApplication
 from app.workflows.engine import State, approval_node, finish, llm, policy_citations, register, step
@@ -61,41 +64,20 @@ def bureau_and_cashflow(state: State) -> dict:
 def credit_checks(state: State) -> dict:
     ctx = state["ctx"]
     app, cust, bureau, cash = ctx["application"], ctx["customer"], ctx["bureau"], ctx["cashflow"]
-    settings = get_settings()
     with step(state, "credit_checks", "Consumer Credit Policy checks", "policy") as s:
-        tier = service.pricing_tier(bureau["score"])
-        apr = tier[1] if tier else 0.2499
-        payment = service.monthly_payment(app["amount"], apr, app["term_months"])
         # Income verified from payroll deposits; stated income only if none were found.
         income = cash["verified_monthly_income"] or cust["annual_income"] / 12
-        dti = (bureau["monthly_debt_obligations"] + payment) / income
-        checks = [
-            {"check": "Loan amount within $1,000-$75,000", "value": f"${app['amount']:,.0f}",
-             "passed": 1_000 <= app["amount"] <= 75_000, "hard": True},
-            {"check": "Credit score at least 640", "value": str(bureau["score"]), "passed": bureau["score"] >= 640,
-             "hard": True},
-            {"check": "DTI at most 43%", "value": f"{dti:.1%}", "passed": dti <= 0.43, "hard": True},
-            {"check": "DTI at most 36% (else compensating factors)", "value": f"{dti:.1%}", "passed": dti <= 0.36,
-             "hard": False, "reason": f"DTI {dti:.1%} is between 36% and 43%: compensating factors must be documented"},
-            {"check": "No more than 3 NSF events in 90 days", "value": str(cash["nsf_events"]),
-             "passed": cash["nsf_events"] <= 3, "hard": False,
-             "reason": f"{cash['nsf_events']} NSF events in the last 90 days: manual review required"},
-            {"check": "At least 6 months continuous employment", "value": f"{cust['employment_months']} months",
-             "passed": cust["employment_months"] >= 6, "hard": False,
-             "reason": f"Only {cust['employment_months']} months of continuous employment (policy minimum 6)"},
-            {"check": f"Amount within automated limit (${settings.loan_auto_approve_limit:,.0f})",
-             "value": f"${app['amount']:,.0f}", "passed": app["amount"] <= settings.loan_auto_approve_limit,
-             "hard": False,
-             "reason": f"Loan above ${settings.loan_auto_approve_limit:,.0f} requires a Senior Credit Officer"},
-        ]
+        result = lending.assess(amount=app["amount"], term=app["term_months"], score=bureau["score"], income=income,
+                                debt=bureau["monthly_debt_obligations"], nsf=cash["nsf_events"],
+                                employment=cust["employment_months"])
+        checks, tier, apr = result["checks"], result["tier"], result["apr"]
+        payment, dti = result["monthly_payment"], result["dti"]
         blockers = [f"Failed: {c['check']} (actual {c['value']})" for c in checks if c["hard"] and not c["passed"]]
         flags = [c["reason"] for c in checks if not c["hard"] and not c["passed"]]
         s.status = "fail" if blockers else ("warn" if flags else "ok")
-        s.detail = f"Tier {tier[0] if tier else 'none'}, est. APR {apr:.2%}, payment ${payment:,.2f}/mo, DTI {dti:.1%}"
-        s.data = {"checks": checks, "tier": tier[0] if tier else None, "apr": apr, "monthly_payment": round(payment, 2),
-                  "dti": round(dti, 4)}
-    return {"ctx": {"checks": checks, "tier": tier[0] if tier else None, "apr": apr,
-                    "monthly_payment": round(payment, 2), "dti": round(dti, 4)},
+        s.detail = f"Tier {tier or 'none'}, est. APR {apr:.2%}, payment ${payment:,.2f}/mo, DTI {dti:.1%}"
+        s.data = result
+    return {"ctx": {"checks": checks, "tier": tier, "apr": apr, "monthly_payment": payment, "dti": dti},
             "flags": flags, "blockers": blockers}
 
 
@@ -181,11 +163,37 @@ def route(state: State) -> str:
     return "request_approval" if state.get("blockers") or state.get("flags") else "finalize"
 
 
-def _approval_action(state: State):
-    app = state["ctx"]["application"]
+def adverse_action_notice(state: State) -> dict:
+    """The principal reasons, from the approved code library, each tied to the check that failed."""
+    ctx, ev, claims = state["ctx"], Evidence(), []
+    failed = [c for c in ctx["checks"] if not c["passed"]]
+    for c in sorted(failed, key=lambda c: not c["hard"]):
+        key = "dti" if c["key"].startswith("dti") else c["key"]
+        if key not in lending.REASON_CODES or any(x["code"] == lending.REASON_CODES[key][0] for x in claims):
+            continue
+        code, text = lending.REASON_CODES[key]
+        eid = ev.add(c["check"], c["value"], "Credit policy check", f"credit-policy:{c['key']}")
+        claims.append({"code": code, "text": text, "evidence": [eid]})
+    out = draft(claims[:4], ev.items)
+    for claim, source in zip(out["claims"], claims):
+        claim["code"] = source["code"]
+    return out | {"kind": "adverse_action", "editable": False, "bureau": ctx["bureau"]["bureau"]}
+
+
+def _approval_request(state: State, db) -> dict:
+    app, ctx = state["ctx"]["application"], state["ctx"]
+    req = {"amount": app["amount"], "stages": authority.loan_stages(app["amount"])}
     if state.get("blockers"):
-        return f"Decline application {app['id']} and send adverse action notice", "approver", app["amount"]
-    return f"Approve and book ${app['amount']:,.0f} loan for {state['ctx']['customer']['name']}", "approver", app["amount"]
+        return req | {"action": f"Decline application {app['id']} and send adverse action notice",
+                      "draft": adverse_action_notice(state)}
+    conditions = []
+    if any(c["key"] == "dti_standard" and not c["passed"] for c in ctx["checks"]):
+        row = db.get(LoanApplication, app["id"])
+        options = lending.compensating_factors(db, row.customer_id, lending.inputs(db, row), ctx["monthly_payment"])
+        conditions.append({"key": "factor", "label": "Compensating factor", "options": options, "done": False,
+                           "missing": "Select the compensating factor that supports a DTI above 36%"})
+    return req | {"action": f"Approve and book ${app['amount']:,.0f} loan for {ctx['customer']['name']}",
+                  "conditions": conditions}
 
 
 def finalize(state: State) -> dict:
@@ -193,6 +201,7 @@ def finalize(state: State) -> dict:
     app = ctx["application"]
     decision = state.get("approval")
     blockers = state.get("blockers", [])
+    notice = None
     with step(state, "finalize", "Book loan / record decision (core banking API)", "action") as s:
         application = s.db.get(LoanApplication, app["id"])
         if decision is None:  # auto-approved within policy
@@ -204,7 +213,9 @@ def finalize(state: State) -> dict:
             if decision["decision"] == "approved":
                 application.status = "declined"
                 booking, outcome, status = None, "declined", "completed"
-                summary = "Declined (" + "; ".join(blockers) + "). Adverse action notice queued (due within 30 days)."
+                due = (clock.now() + timedelta(days=30)).date().isoformat()
+                notice = {"codes": [c["code"] for c in adverse_action_notice(state)["claims"]], "due": due}
+                summary = "Declined (" + "; ".join(blockers) + f"). Adverse action notice due by {due}."
             else:
                 booking, outcome, status = None, "returned", "rejected"
                 summary = f"Decline not confirmed by {decision['by']}; returned to analyst"
@@ -220,7 +231,7 @@ def finalize(state: State) -> dict:
         s.data = {"outcome": outcome, "booking": booking}
         s.detail = summary
     risk = "high" if blockers else ("medium" if state.get("flags") else "low")
-    finish(state, status, summary, {"outcome": outcome, "booking": booking, "memo": ctx.get("memo"),
+    finish(state, status, summary, {"outcome": outcome, "booking": booking, "memo": ctx.get("memo"), "notice": notice,
                                     "dti": ctx["dti"], "tier": ctx["tier"], "amount": app["amount"]}, risk)
     return {}
 
@@ -234,7 +245,7 @@ def build() -> StateGraph:
     g.add_node("fraud_screen", fraud_screen)
     g.add_node("cite_policy", cite_policy)
     g.add_node("credit_memo", credit_memo)
-    g.add_node("request_approval", approval_node(_approval_action))
+    g.add_node("request_approval", approval_node(_approval_request))
     g.add_node("finalize", finalize)
     g.add_edge(START, "fetch_application")
     g.add_edge("fetch_application", "bureau_and_cashflow")

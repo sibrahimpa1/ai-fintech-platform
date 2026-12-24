@@ -183,7 +183,12 @@ def ingest_transaction(db: Session, data: dict,
         seen = db.execute(select(Transaction).where(Transaction.idempotency_key == idempotency_key)).scalar_one_or_none()
         if seen is not None:
             alert = db.execute(select(FraudAlert).where(FraudAlert.transaction_id == seen.id)).scalar_one_or_none()
-            return seen, score_transaction(db, seen), alert
+            from app.fraud import policy as fraud_policy
+
+            result, policy = score_transaction(db, seen), fraud_policy.active(db)
+            result |= {"decision": fraud_policy.decide(policy, result["score"], seen.amount),
+                       "policy_version": policy.version}
+            return seen, result, alert
     acct = db.get(Account, data["account_id"])
     if acct is None:
         raise NotFound("account not found")
@@ -203,9 +208,12 @@ def ingest_transaction(db: Session, data: dict,
     result = score_transaction(db, txn)
     txn.fraud_score = result["score"]
     alert = None
-    from app.fraud.model import load
+    from app.fraud import policy as fraud_policy
 
-    if result["score"] >= load().alert_threshold:
+    policy = fraud_policy.active(db)
+    result["decision"] = fraud_policy.decide(policy, result["score"], txn.amount)
+    result["policy_version"] = policy.version
+    if result["decision"] != "allow":
         alert = FraudAlert(transaction_id=txn.id, customer_id=txn.customer_id, score=result["score"],
                            contributions=result["contributions"])
         db.add(alert)
@@ -333,6 +341,24 @@ def file_sar(db: Session, run_id: str, subjects: list[str], narrative: str) -> d
         db.flush()
     return {"filing_id": filing.id, "status": "submitted", "customer_id": subjects[0], "subjects": filing.subjects,
             "narrative_sha256": filing.narrative_sha256, "submitted_at": clock.aware(filing.submitted_at).isoformat()}
+
+
+def fingerprint(db: Session, workflow: str, subject_id: str) -> str | None:
+    """Hash of the records an approver is relying on. If it differs when they sign, the
+    approval was given for something else."""
+    if workflow == "vendor_payment":
+        i = db.get(Invoice, subject_id)
+        v = db.get(Vendor, i.vendor_id)
+        facts = [i.vendor_id, i.po_id, i.invoice_number, i.amount, v.name, v.country, v.bank_account_last4,
+                 v.bank_account_changed_at, v.bank_token]
+    elif workflow == "loan_review":
+        a = db.get(LoanApplication, subject_id)
+        c = db.get(Customer, a.customer_id)
+        facts = [a.customer_id, a.amount, a.term_months, c.credit_score, c.monthly_debt, c.annual_income,
+                 c.employment_months]
+    else:
+        return None
+    return hashlib.sha256(repr(facts).encode()).hexdigest()
 
 
 def money(x: float) -> str:

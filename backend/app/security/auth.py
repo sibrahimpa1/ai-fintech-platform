@@ -8,9 +8,10 @@ Two identity providers behind one interface:
 
 Roles and what they may do:
     analyst   start workflows, ask the assistant, review documents and alerts
-    approver  everything an analyst can, plus approve or reject pending actions
+    approver  everything an analyst can, plus sign approvals within their authority (app/authority.py)
     admin     everything, including document upload and user management
     auditor   read-only access to everything, including the full audit log
+A role opens the door to approvals; the amount and kind a person may sign is a separate grant.
 Segregation of duties is enforced separately: nobody can approve a run they started.
 """
 
@@ -46,6 +47,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "approvals:decide": {"approver", "admin"},
     "fraud:read": {"analyst", "approver", "admin", "auditor"},
     "customers:read": {"analyst", "approver", "admin", "auditor"},
+    "authority:manage": {"admin"},
     "audit:read": {"admin", "auditor"},
     "metrics:read": {"analyst", "approver", "admin", "auditor"},
 }

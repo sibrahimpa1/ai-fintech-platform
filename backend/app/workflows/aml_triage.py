@@ -5,35 +5,23 @@
 
 Alerts come from the fraud model (real-time scoring) and from AML pattern rules. The agent
 gathers the context an investigator would, explains the model score feature by feature,
-checks for structuring, and drafts the SAR narrative. Filing a SAR is a regulatory act, so
+checks for structuring, and drafts the SAR narrative as claims tied to evidence. Filing a SAR is a regulatory act, so
 it always needs a human approver (the BSA Officer's delegate); low-risk alerts are closed
 with the reasoning recorded.
 """
 
 from __future__ import annotations
 
-import json
-
 from langgraph.graph import END, START, StateGraph
 
 from app.bank import service
 from app.config import get_settings
+from app.evidence import Evidence, narrative
 from app.fraud.features import FEATURE_LABELS
 from app.fraud.model import describe
 from app.models import FraudAlert, Transaction
-from app.workflows.engine import State, approval_node, finish, llm, policy_citations, register, step
-
-NARRATIVE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "narrative": {"type": "string"},
-        "suspicious_activity_types": {"type": "array", "items": {"type": "string"}},
-        "recommendation": {"type": "string", "enum": ["file_sar", "close"]},
-    },
-    "required": ["narrative", "suspicious_activity_types", "recommendation"],
-    "additionalProperties": False,
-}
-
+from app.workflows.engine import State, approval_node, finish, policy_citations, register, step
+from app.workflows.narratives import signed_narrative, write_claims
 
 def load_alert(state: State) -> dict:
     with step(state, "load_alert", "Load alert and model explanation", "tool") as s:
@@ -100,68 +88,88 @@ def cite_procedure(state: State) -> dict:
     return {"citations": cites}
 
 
+def gather_evidence(db, ctx: dict) -> Evidence:
+    ev, alert, t, c, p = Evidence(), ctx["alert"], ctx["transaction"], ctx["customer"], ctx["patterns"]
+    ev.add("Alert", f"{alert['id']}, score {alert['score']:.2f}", "Transaction monitoring", alert["id"])
+    ev.add("Customer", f"{c['id']}, risk rating {c['risk_rating']}, customer since {c['customer_since']}",
+           "Core banking", c["id"])
+    ev.add("Transaction", f"{t['id']}: ${t['amount']:,.2f} at {t['merchant']} ({t['country']}, "
+                          f"{t['channel'].replace('_', ' ')}) on {t['ts'][:10]}", "Core banking", t["id"])
+    deposits = [d for d in service.transactions(db, c["id"], days=30)
+                if d.category == "cash_deposit" and 8_000 <= -d.amount < 10_000]
+    for d in sorted(deposits, key=lambda d: d.ts):
+        ev.add("Cash deposit", f"{d.id}: ${-d.amount:,.2f} on {d.ts.date().isoformat()}", "Core banking", d.id)
+    if deposits:
+        ev.add("Deposits of $8,000 to $10,000", f"{len(deposits)} in {p['window_days']} days, "
+               f"${sum(-d.amount for d in deposits):,.2f} in total", "Structuring rule", "aml-kyc-procedures")
+    for reason in alert["reasons"][:3]:
+        ev.add("Score driver", reason, "Fraud model", alert["id"])
+    if ctx["recent"]:
+        ev.add("Other elevated scores", f"{len(ctx['recent'])} transactions in 30 days", "Fraud model", c["id"])
+    return ev
+
+
 def draft_narrative(state: State) -> dict:
     ctx, flags = state["ctx"], state.get("flags", [])
     rec = "file_sar" if flags else "close"
-
-    def mock():
-        t = ctx["transaction"]
-        p = ctx["patterns"]
-        lines = [f"Transaction-monitoring alert {ctx['alert']['id']} was generated on {t['ts'][:10]} for customer "
-                 f"{ctx['customer']['id']} (risk rating {ctx['customer']['risk_rating']})."]
-        if p["structuring_suspected"]:
-            lines.append(f"In the last 30 days the customer made {p['cash_deposits_8k_to_10k']} cash deposits "
-                         f"between $8,000 and $10,000 totalling ${p['cash_deposit_total']:,.2f}, a pattern consistent "
-                         "with structuring to avoid Currency Transaction Report filing.")
-        else:
-            lines.append(f"The flagged {t['channel'].replace('_', ' ')} transaction of ${t['amount']:,.2f} at "
-                         f"{t['merchant']} ({t['country']}) scored {ctx['alert']['score']:.2f}. Main drivers: "
-                         + "; ".join(ctx["alert"]["reasons"][:3]) + ".")
-        lines.append("Recommendation: " + ("file a SAR within 30 calendar days of initial detection." if rec == "file_sar"
-                                           else "close as not suspicious; no further action."))
-        return {"narrative": " ".join(lines),
-                "suspicious_activity_types": (["structuring"] if p["structuring_suspected"] else
-                                              (["card fraud / account takeover"] if flags else [])),
-                "recommendation": rec}
-
-    facts = {k: ctx[k] for k in ("alert", "transaction", "customer", "patterns", "recent")}
     with step(state, "draft_narrative", "Draft investigation narrative (LLM)", "llm") as s:
-        out = llm().run(
-            task="aml_triage.narrative",
-            system=("You are an AML investigator. Draft a factual, neutral SAR-style narrative (who, what, when, "
-                    "where, why suspicious) from the facts only. Do not speculate beyond them and do not include "
-                    "account numbers. Recommend file_sar if the review flags indicate suspicious activity, "
-                    "otherwise close. A human approves any filing."),
-            prompt=f"<facts>{json.dumps(facts, default=str)}</facts>\n<review_flags>{json.dumps(flags)}</review_flags>",
-            schema=NARRATIVE_SCHEMA, mock=mock, db=s.db, actor=state["actor"], role=state["actor_role"],
-            resource_id=state["run_id"],
-        )
+        ev = gather_evidence(s.db, ctx)
+        ids = {}
+        for e in ev.items:
+            ids.setdefault(e["label"], []).append(e["id"])
+
+        def mock():
+            t, p, c = ctx["transaction"], ctx["patterns"], ctx["customer"]
+            claims = [(f"Alert {ctx['alert']['id']} was raised on {t['ts'][:10]} for customer {c['id']}, who has a "
+                       f"{c['risk_rating']} risk rating.", ids["Alert"] + ids["Customer"] + ids["Transaction"])]
+            if p["structuring_suspected"]:
+                deposits = [e for e in ev.items if e["label"] == "Cash deposit"]
+                total = next(e for e in ev.items if e["label"].startswith("Deposits of"))
+                amount = total["value"].split("days, ")[1].split(" in total")[0]
+                claims += [
+                    (f"The customer made {len(deposits)} cash deposits of $8,000 to $10,000 totalling {amount}.",
+                     [total["id"]] + [e["id"] for e in deposits]),
+                    ("Each deposit was below the $10,000 reporting threshold, a pattern consistent with structuring.",
+                     [total["id"]]),
+                ]
+            else:
+                claims += [(f"The payment of ${t['amount']:,.2f} at {t['merchant']} ({t['country']}) scored "
+                            f"{ctx['alert']['score']:.2f}.", ids["Alert"] + ids["Transaction"])]
+                claims += [(f"Score driver: {e['value']}.", [e["id"]]) for e in ev.items if e["label"] == "Score driver"]
+                if ctx["recent"]:
+                    claims += [(f"There were {len(ctx['recent'])} elevated scores in 30 days.",
+                                ids["Other elevated scores"])]
+            return {"claims": [{"text": text, "evidence": e} for text, e in claims], "recommendation": rec}
+
+        out = write_claims(state, s, "aml_triage.narrative", ev, flags, mock)
         if flags and out["recommendation"] != "file_sar":
             out["recommendation"] = "file_sar"  # code-owned control: flagged alerts always go to a human
-        s.data = out
-        s.detail = out["narrative"][:240]
-    return {"ctx": {"narrative": out}, "recommendation": out["recommendation"]}
+        s.data = out | {"narrative": narrative(out)}
+        s.detail = s.data["narrative"][:240]
+    return {"ctx": {"narrative": s.data}, "recommendation": out["recommendation"]}
 
 
 def route(state: State) -> str:
     return "request_approval" if state["recommendation"] == "file_sar" else "close_out"
 
 
-def _approval_action(state: State):
-    return (f"File SAR for customer {state['ctx']['customer']['id']} (alert {state['ctx']['alert']['id']})",
-            "approver", None)
+def _approval_request(state: State, db) -> dict:
+    return {"action": f"File SAR for customer {state['ctx']['customer']['id']} (alert {state['ctx']['alert']['id']})",
+            "amount": None, "stages": [{"authority": "bsa_officer"}],
+            "draft": {k: state["ctx"]["narrative"][k] for k in ("version", "claims", "evidence", "edited_by", "unsupported")}
+            | {"kind": "sar", "editable": True}}
 
 
 def close_out(state: State) -> dict:
     ctx, decision = state["ctx"], state.get("approval")
     with step(state, "close_out", "File SAR / close alert (regulatory filing API)", "action") as s:
         alert = s.db.get(FraudAlert, ctx["alert"]["id"])
-        filing = None
+        filing, text = None, signed_narrative(s.db, state["run_id"]) or ctx["narrative"]["narrative"]
         if decision is None:
             alert.status = "closed"
             outcome, status, summary = "closed", "completed", "Closed as not suspicious after automated review"
         elif decision["decision"] == "approved":
-            filing = service.file_sar(s.db, state["run_id"], [ctx["customer"]["id"]], ctx["narrative"]["narrative"])
+            filing = service.file_sar(s.db, state["run_id"], [ctx["customer"]["id"]], text)
             alert.status = "sar_filed"
             outcome, status = "sar_filed", "completed"
             summary = f"SAR {filing['filing_id']} filed, approved by {decision['by']}"
@@ -174,7 +182,7 @@ def close_out(state: State) -> dict:
         s.detail = summary
     risk = "high" if state.get("flags") else "low"
     finish(state, status, summary, {"outcome": outcome, "filing": filing, "score": ctx["alert"]["score"],
-                                    "narrative": ctx["narrative"]["narrative"]}, risk)
+                                    "narrative": text}, risk)
     return {}
 
 
@@ -186,7 +194,7 @@ def build() -> StateGraph:
              ("draft_narrative", draft_narrative)]
     for name, fn in chain:
         g.add_node(name, fn)
-    g.add_node("request_approval", approval_node(_approval_action))
+    g.add_node("request_approval", approval_node(_approval_request))
     g.add_node("close_out", close_out)
     g.add_edge(START, "load_alert")
     for (a, _), (b, _) in zip(chain, chain[1:]):

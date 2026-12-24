@@ -18,6 +18,7 @@ PASSWORD = "ledgerline-demo"
 USERS = {
     "analyst": "maya.analyst@ledgerline.example",
     "approver": "theo.approver@ledgerline.example",
+    "controller": "nadia.controller@ledgerline.example",
     "admin": "ines.admin@ledgerline.example",
     "auditor": "rui.auditor@ledgerline.example",
 }

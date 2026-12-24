@@ -23,7 +23,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
-from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from sqlalchemy import select
 
@@ -41,7 +41,7 @@ Use the tools to look things up; never guess numbers, policy terms or customer f
   [document title, section]. If the passages do not answer it, say so.
 - Customer data is masked; never ask for or repeat full identifiers.
 - You are read-only. To act (pay, approve, file), point the user to the relevant workflow;
-  approvals happen in the Approvals inbox.
+  approvals happen in the queue.
 - This is an internal operations tool: do not give investment advice.
 Keep answers short and concrete."""
 

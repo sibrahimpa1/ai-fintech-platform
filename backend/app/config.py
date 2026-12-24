@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     invoice_approval_limit: float = 10_000
     fraud_block_score: float = 0.80
     sanctions_match_threshold: float = 0.85
+    # Business days an approval stays open before it lapses and the case is evaluated again.
+    approval_days: int = 5
+    sanctions_approval_days: int = 2
 
     # A worker renews its lease while it runs; a run whose lease lapsed is resumed elsewhere.
     lease_seconds: int = 45
