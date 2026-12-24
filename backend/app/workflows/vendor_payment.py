@@ -118,8 +118,10 @@ def sanctions_screen(state: State) -> dict:
     with step(state, "sanctions_screen", "Sanctions screening of payee", "tool") as s:
         result = service.sanctions_screen(s.db, vendor["name"], vendor["country"])
         s.data = result
-        s.status = "fail" if result["potential_hit"] else "ok"
-        s.detail = (f"Potential hit: {result['best_match']['name']} ({result['best_match']['program']}), "
+        s.status = "fail" if result["potential_hit"] or result["prohibited_country"] else "ok"
+        s.detail = (f"Payments to {result['prohibited_country']} are prohibited" if result["prohibited_country"]
+                    else "The name cannot be compared with the list" if result["unreadable"]
+                    else f"Potential hit: {result['best_match']['name']} ({result['best_match']['program']}), "
                     f"score {result['match_score']:.2f}" if result["potential_hit"]
                     else f"No match at or above {result['threshold']:.2f} (best {result['match_score']:.2f})")
     return {"ctx": {"sanctions": result}}
@@ -178,9 +180,12 @@ def assess(state: State) -> dict:
     if inv["amount"] > limit:
         flags.append(f"Invoice above ${limit:,.0f} requires a Payments Approver")
     with step(state, "assess", "Decide the control path", "policy") as s:
-        sanctions = state["ctx"]["sanctions"]["potential_hit"]
+        screening = state["ctx"]["sanctions"]
+        sanctions, prohibited = screening["potential_hit"], screening["prohibited_country"]
         all_flags = state.get("flags", []) + flags
-        if sanctions:
+        if prohibited:
+            path = "prohibited"
+        elif sanctions:
             path = "blocked"
         elif state.get("blockers"):
             path = "rejected"
@@ -189,17 +194,18 @@ def assess(state: State) -> dict:
         else:
             path = "straight_through"
         s.data = {"path": path, "flags": all_flags, "blockers": state.get("blockers", [])}
-        s.status = {"blocked": "fail", "rejected": "fail", "approval": "warn", "straight_through": "ok"}[path]
-        s.detail = {"blocked": "Payment blocked pending Compliance review (sanctions)",
+        s.status = {"prohibited": "fail", "blocked": "fail", "rejected": "fail", "approval": "warn", "straight_through": "ok"}[path]
+        s.detail = {"prohibited": f"Payments to {prohibited} are prohibited",
+                    "blocked": "Payment blocked pending Compliance review (sanctions)",
                     "rejected": "Invoice rejected: duplicate",
                     "approval": f"Human approval required ({len(all_flags)} reasons)",
                     "straight_through": "Within policy: straight-through processing"}[path]
-    blockers = ["Sanctions screening potential hit: payment blocked pending Compliance review"] if sanctions else []
+    blockers = ["Sanctions screening potential hit: payment blocked pending Compliance review"] if path == "blocked" else []
     return {"flags": flags, "blockers": blockers, "recommendation": path}
 
 
 def route(state: State) -> str:
-    return "execute" if state["recommendation"] in ("rejected", "straight_through") else "request_approval"
+    return "execute" if state["recommendation"] in ("prohibited", "rejected", "straight_through") else "request_approval"
 
 
 def _approval_request(state: State, db) -> dict:
@@ -220,13 +226,18 @@ def _approval_request(state: State, db) -> dict:
     }
 
 
-def _release_block(db, vendor_id: str, path: str) -> str | None:
-    """Screen again at the moment of release (policy section 7): lists change while a case waits."""
-    vendor = db.get(Vendor, vendor_id)
+def _release_block(db, invoice: Invoice, matched: bool, path: str) -> str | None:
+    """Check again at the moment of release (policy sections 6 and 7): lists change while a case waits,
+    and another invoice may have been paid."""
+    vendor = db.get(Vendor, invoice.vendor_id)
     if path != "blocked" and service.sanctions_screen(db, vendor.name, vendor.country)["potential_hit"]:
         return "a new sanctions match"
     if networks.payee_link(db, vendor)["held"]:
         return "a hold on the payee account"
+    if service.duplicate_check(db, invoice, paid_only=True)["duplicate"]:
+        return "a duplicate of this invoice was paid"
+    if matched and not service.three_way_match(db, invoice)["matched"]:
+        return "the purchase order was billed by another invoice"
     return None
 
 
@@ -236,13 +247,17 @@ def execute(state: State) -> dict:
     with step(state, "execute", "Schedule payment / record outcome (payments API)", "action") as s:
         invoice = s.db.get(Invoice, inv["id"])
         payment = None
-        cleared = path != "rejected" and (decision is None or decision["decision"] == "approved")
-        stopped_by = _release_block(s.db, vendor["id"], path) if cleared else None
+        cleared = path not in ("prohibited", "rejected") and (decision is None or decision["decision"] == "approved")
+        stopped_by = _release_block(s.db, invoice, state["ctx"]["match"]["matched"], path) if cleared else None
         if stopped_by:
             outcome, status = "stopped", "rejected"
             summary = f"Stopped at release: {stopped_by}. No payment made. The case can be started again."
+        elif path == "prohibited":
+            invoice.status = "blocked"
+            outcome, status = "rejected", "rejected"
+            summary = f"Rejected automatically: payments to {vendor['country']} are prohibited. No payment made."
         elif path == "rejected":
-            invoice.status = "rejected"
+            invoice.status = "duplicate"
             outcome, status = "rejected", "rejected"
             summary = "Rejected automatically: duplicate invoice. No payment made."
         elif decision is not None and decision["decision"] != "approved":
@@ -259,7 +274,7 @@ def execute(state: State) -> dict:
         s.db.commit()
         s.data = {"outcome": outcome, "payment": payment}
         s.detail = summary
-    risk = "high" if path in ("blocked", "rejected") else ("medium" if path == "approval" else "low")
+    risk = "high" if path in ("prohibited", "blocked", "rejected") else ("medium" if path == "approval" else "low")
     finish(state, status, summary, {"outcome": outcome, "payment": payment, "path": path, "amount": inv["amount"]},
            "high" if stopped_by else risk, reopen=bool(stopped_by))
     return {}

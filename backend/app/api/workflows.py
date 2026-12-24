@@ -11,8 +11,7 @@ from app import authority
 from app.db import get_db
 from app.models import Approval, FraudAlert, Invoice, LoanApplication, WorkflowRun
 from app.security.auth import Principal, client_ip, require
-from app.workflows import conditions, engine
-from app.workflows.history import _title
+from app.workflows import conditions, engine, history
 
 router = APIRouter(prefix="/api", tags=["workflows"])
 
@@ -97,11 +96,11 @@ class StartIn(BaseModel):
 def start_run(body: StartIn, background: BackgroundTasks, db: Session = Depends(get_db),
               user: Principal = Depends(require("workflows:start"))):
     try:
-        title = _title(db, body.workflow, body.subject_id)
+        run = history.create(db, body.workflow, body.subject_id, user)
     except AttributeError as exc:
         raise HTTPException(404, "case not found") from exc
-    try:
-        run = engine.create_run(db, body.workflow, body.subject_id, user, title)
+    except engine.CaseSettled as exc:
+        raise HTTPException(409, str(exc)) from exc
     except engine.CaseBusy as exc:
         raise HTTPException(409, "this case already has a workflow run") from exc
     background.add_task(engine.drive, run.id, run.lease_token)
@@ -119,7 +118,7 @@ def start_many(body: BulkIn, background: BackgroundTasks, db: Session = Depends(
     started, skipped = [], []
     for item in body.items:
         try:
-            run = engine.create_run(db, item.workflow, item.subject_id, user, _title(db, item.workflow, item.subject_id))
+            run = history.create(db, item.workflow, item.subject_id, user)
         except (AttributeError, engine.CaseBusy):
             skipped.append(item.subject_id)
             continue

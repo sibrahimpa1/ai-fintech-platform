@@ -10,6 +10,7 @@ export default function DecisionPanel({ facts, run, approval, onChange }: { fact
   const { can } = useAuth();
   const { busy, error, run: act } = useAction();
   const mayStart = can("workflows:start");
+  if (!run && facts.settled) return <section className="card"><Status value={facts.settled} text={facts.settled[0].toUpperCase() + facts.settled.slice(1)} /></section>;
   if (!run) return (
     <section className="hero">
       <span className="badge bg-white/18">Not started</span>

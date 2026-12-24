@@ -10,7 +10,7 @@ export interface Customer {
 export interface Account { id: string; customer_id: string; kind: string; number_last4: string; balance: number; status: string }
 export interface Hold { id: number; account_id: string; run_id: string; reason: string; placed_at: string; released_at: string | null }
 export interface Transfer { id: string; ts: string; from_customer: string; to_customer: string; amount: number }
-export interface Screening { screened_name: string; best_match: { name: string; country: string; program: string } | null; match_score: number; threshold: number; potential_hit: boolean; provider: string }
+export interface Screening { screened_name: string; best_match: { name: string; country: string; program: string } | null; match_score: number; threshold: number; potential_hit: boolean; unreadable: boolean; prohibited_country: string | null; provider: string }
 export interface Vendor {
   id: string; name: string; country: string; phone: string; bank_account_last4: string; bank_account_changed_at: string | null;
   callback_verified: boolean; bank_account_id: string | null; sanctions: Screening;
@@ -76,10 +76,10 @@ export interface Constants {
   permissions: Record<string, Role[]>; titles: Record<Kind, string>; labels: Record<string, string>; max_delegation_days: number; signing_roles: Role[];
   lending: {
     min_amount: number; max_amount: number; terms: number[]; min_score: number; max_dti: number; standard_dti: number; max_nsf: number;
-    min_employment: number; income_shocks: number[]; debt_shocks: number[]; reason_codes: Record<string, [string, string]>; tiers: [number, string, number][];
+    min_employment: number; income_shocks: number[]; debt_shocks: number[]; reason_codes: Record<string, [string, string]>; tiers: [number, string, number][]; default_apr: number; max_loans: number;
   };
   networks: { hub_size: number; min_transfer_total: number; window_days: number; report_score: number };
-  words: Record<string, number>; months: Record<string, number>;
+  words: Record<string, number>; groups: Record<string, number>; scales: Record<string, number>; months: Record<string, number>;
   features: { names: string[]; labels: Record<string, string>; category_risk: Record<string, number> };
   policy: { defaults: Assumptions; holdout_days: number; review_grid: number[]; block_grid: number[]; curve: number[] };
 }

@@ -7,7 +7,7 @@ import { explained } from "./fraud.ts";
 import * as networks from "./networks.ts";
 import { DAY, addBusinessDays, date, fixed, iso, round, sum, time, usd } from "./py.ts";
 import type { Alert, Approval, Principal, Run } from "./types.ts";
-import { caseKey, draftOf, resultOf, stepsOf } from "./workflows.ts";
+import { caseKey, draftOf, resultOf, settled, stepsOf } from "./workflows.ts";
 
 const DONE = ["completed", "rejected"];
 
@@ -124,7 +124,7 @@ export function facts(kind: string, subject_id: string) {
   } else if (run) [title, amount] = [run.title, null];
   else return fail(404, "case not found");
   return { kind, subject_id, title, amount, customer_id, facts: rows.map(([label, value]) => ({ label, value })),
-    run_id: run && run.status !== "expired" ? run.id : null, previous: run && run.case_key === null ? run.summary : null };
+    run_id: run && run.case_key !== null ? run.id : null, settled: run && run.case_key !== null ? null : settled(kind, subject_id), previous: run && run.case_key === null ? run.summary : null };
 }
 
 // ---- alerts and customers

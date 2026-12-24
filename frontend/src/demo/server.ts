@@ -88,8 +88,7 @@ on("POST", "/loans/:id/simulate", "workflows:read", ({ args, body }) => {
 on("GET", "/workflows/:id", "workflows:read", ({ user, args }) => cases.runDetail(get("runs", args[0]) ?? fail(404, "run not found"), user));
 on("POST", "/workflows", "workflows:start", ({ user, body, later }) => {
   const { workflow, subject_id } = read<{ workflow: Kind; subject_id: string }>(body, START), run = workflows.create(user, workflow, subject_id);
-  if (run === "gone") return fail(404, "case not found");
-  if (run === "busy") return fail(409, "this case already has a workflow run");
+  if (typeof run === "string") return fail(run === "case not found" ? 404 : 409, run);
   later(() => workflows.begin(run.id));
   return cases.runView(run);
 });

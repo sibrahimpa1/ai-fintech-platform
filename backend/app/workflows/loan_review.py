@@ -55,21 +55,24 @@ def bureau_and_cashflow(state: State) -> dict:
     with step(state, "bureau_and_cashflow", "Credit bureau pull + 90-day cash-flow analysis", "tool") as s:
         bureau = service.credit_bureau_pull(s.db, cid)
         cash = service.cashflow_summary(s.db, cid, days=90)
-        s.data = {"bureau": bureau, "cashflow": cash}
+        here = service.booked_here(s.db, s.db.get(LoanApplication, state["subject_id"]))
+        s.data = {"bureau": bureau, "cashflow": cash, "booked_here": here}
         s.detail = (f"Score {bureau['score']}; verified income ${cash['verified_monthly_income']:,.0f}/mo; "
-                    f"{cash['nsf_events']} NSF events in 90 days")
-    return {"ctx": {"bureau": bureau, "cashflow": cash}}
+                    f"{cash['nsf_events']} NSF events in 90 days"
+                    + (f"; ${here['monthly_payment']:,.2f}/mo on loans booked here" if here["loans"] else ""))
+    return {"ctx": {"bureau": bureau, "cashflow": cash, "booked_here": here}}
 
 
 def credit_checks(state: State) -> dict:
     ctx = state["ctx"]
-    app, cust, bureau, cash = ctx["application"], ctx["customer"], ctx["bureau"], ctx["cashflow"]
+    app, cust, bureau, cash, here = (ctx[k] for k in ("application", "customer", "bureau", "cashflow", "booked_here"))
     with step(state, "credit_checks", "Consumer Credit Policy checks", "policy") as s:
         # Income verified from payroll deposits; stated income only if none were found.
         income = cash["verified_monthly_income"] or cust["annual_income"] / 12
         result = lending.assess(amount=app["amount"], term=app["term_months"], score=bureau["score"], income=income,
-                                debt=bureau["monthly_debt_obligations"], nsf=cash["nsf_events"],
-                                employment=cust["employment_months"])
+                                debt=round(bureau["monthly_debt_obligations"] + here["monthly_payment"], 2),
+                                nsf=cash["nsf_events"], employment=cust["employment_months"], loans=here["loans"],
+                                owed=here["principal"])
         checks, tier, apr = result["checks"], result["tier"], result["apr"]
         payment, dti = result["monthly_payment"], result["dti"]
         blockers = [f"Failed: {c['check']} (actual {c['value']})" for c in checks if c["hard"] and not c["passed"]]
@@ -87,11 +90,16 @@ def fraud_screen(state: State) -> dict:
         txns = [t for t in service.transactions(s.db, cid, days=30) if t.fraud_score is not None]
         top = max(txns, key=lambda t: t.fraud_score, default=None)
         score = top.fraud_score if top else 0.0
-        s.data = {"max_score_30d": score, "transaction": top.id if top else None, "scored_transactions": len(txns)}
+        held = service.held_accounts(s.db, cid)
+        s.data = {"max_score_30d": score, "transaction": top.id if top else None, "scored_transactions": len(txns),
+                  "held_accounts": held}
         threshold = get_settings().fraud_block_score
-        s.status = "warn" if score >= threshold else "ok"
-        s.detail = f"Highest fraud score in 30 days: {score:.2f} (block threshold {threshold:.2f})"
+        s.status = "warn" if score >= threshold or held else "ok"
+        s.detail = f"Highest fraud score in 30 days: {score:.2f} (block threshold {threshold:.2f})" + (
+            f"; {', '.join(held)} on hold" if held else "")
     flags = [f"Fraud model score {score:.2f} blocks automated approval"] if score >= threshold else []
+    if held:
+        flags.append(f"{', '.join(held)} on hold: no automated approval")
     return {"ctx": {"fraud_max_score": score}, "flags": flags}
 
 
@@ -134,7 +142,7 @@ def credit_memo(state: State) -> dict:
             "recommendation": fallback,
         }
 
-    facts = {k: ctx[k] for k in ("application", "bureau", "cashflow", "checks", "tier", "apr", "monthly_payment",
+    facts = {k: ctx[k] for k in ("application", "bureau", "cashflow", "booked_here", "checks", "tier", "apr", "monthly_payment",
                                   "dti", "fraud_max_score")}
     facts["customer"] = {k: cust[k] for k in ("employment_months", "employer", "annual_income", "state")}
     with step(state, "credit_memo", "Draft credit memo (LLM)", "llm") as s:
@@ -204,7 +212,12 @@ def finalize(state: State) -> dict:
     notice = None
     with step(state, "finalize", "Book loan / record decision (core banking API)", "action") as s:
         application = s.db.get(LoanApplication, app["id"])
-        if decision is None:  # auto-approved within policy
+        stopped = decision is None and (service.booked_here(s.db, application) != ctx["booked_here"]
+                                        or service.held_accounts(s.db, application.customer_id))
+        if stopped:  # another loan or a hold landed between the checks and this step
+            booking, outcome, status = None, "stopped", "rejected"
+            summary = "Stopped at booking: the customer's loans or holds changed. The case can be started again."
+        elif decision is None:  # auto-approved within policy
             booking = service.book_loan(s.db, application, ctx["apr"])
             outcome, status, summary = "approved", "completed", (
                 f"Auto-approved within policy: ${app['amount']:,.0f} at {ctx['apr']:.2%} APR, "
@@ -232,7 +245,8 @@ def finalize(state: State) -> dict:
         s.detail = summary
     risk = "high" if blockers else ("medium" if state.get("flags") else "low")
     finish(state, status, summary, {"outcome": outcome, "booking": booking, "memo": ctx.get("memo"), "notice": notice,
-                                    "dti": ctx["dti"], "tier": ctx["tier"], "amount": app["amount"]}, risk)
+                                    "dti": ctx["dti"], "tier": ctx["tier"], "amount": app["amount"]}, risk,
+           reopen=outcome in ("stopped", "returned"))
     return {}
 
 

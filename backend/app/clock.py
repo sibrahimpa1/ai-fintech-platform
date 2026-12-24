@@ -37,8 +37,9 @@ def set_offset(value: timedelta) -> None:
 
 
 def aware(ts: datetime) -> datetime:
-    """SQLite drops the timezone; every stored timestamp is UTC."""
-    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    """In UTC, always: SQLite drops the timezone, so a time with another offset would come back as a
+    different moment."""
+    return ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
 def add_business_days(start: datetime, days: int) -> datetime:

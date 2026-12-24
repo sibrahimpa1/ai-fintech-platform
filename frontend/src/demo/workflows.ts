@@ -11,7 +11,7 @@ import { Evidence, draft, narrative } from "./evidence.ts";
 import { describe } from "./fraud.ts";
 import * as lending from "./lending.ts";
 import * as networks from "./networks.ts";
-import { DAY, date, fixed, iso, percent, sum, time, usd } from "./py.ts";
+import { DAY, date, fixed, iso, percent, round, sum, time, usd } from "./py.ts";
 import type { Approval, Decision, Principal, Run, State, StoredDraft } from "./types.ts";
 
 type StepRow = NonNullable<Run["steps"]>[number];
@@ -110,13 +110,14 @@ function reviewLoan(w: Work): boolean {
     detail: `${name} (${id}) requests ${usd(app.amount, 0)} over ${app.term_months} months` });
 
   const bureau = { bureau: "Simulated Bureau", score: cust.credit_score, monthly_debt_obligations: cust.monthly_debt, pulled_at: iso(clock.now()) };
-  const cashflow = bank.cashflow(id);
-  w.step("bureau_and_cashflow", "Credit bureau pull + 90-day cash-flow analysis", "tool", { status: "ok", data: { bureau, cashflow },
-    detail: `Score ${bureau.score}; verified income ${usd(cashflow.verified_monthly_income, 0)}/mo; ${cashflow.nsf_events} NSF events in 90 days` });
+  const cashflow = bank.cashflow(id), booked_here = bank.bookedHere(app);
+  w.step("bureau_and_cashflow", "Credit bureau pull + 90-day cash-flow analysis", "tool", { status: "ok", data: { bureau, cashflow, booked_here },
+    detail: `Score ${bureau.score}; verified income ${usd(cashflow.verified_monthly_income, 0)}/mo; ${cashflow.nsf_events} NSF events in 90 days${booked_here.loans ? `; ${usd(booked_here.monthly_payment)}/mo on loans booked here` : ""}` });
 
   // Income verified from payroll deposits; stated income only if none were found.
   const result = lending.assess({ amount: app.amount, term: app.term_months, score: bureau.score, income: cashflow.verified_monthly_income || annual_income / 12,
-    debt: bureau.monthly_debt_obligations, nsf: cashflow.nsf_events, employment: employment_months });
+    debt: round(bureau.monthly_debt_obligations + booked_here.monthly_payment, 2), nsf: cashflow.nsf_events, employment: employment_months,
+    loans: booked_here.loans, owed: booked_here.principal });
   const { checks, tier, apr, monthly_payment, dti } = result, failed = checks.filter((c) => !c.passed);
   blockers.push(...failed.filter((c) => c.hard).map((c) => `Failed: ${c.check} (actual ${c.value})`));
   flags.push(...failed.filter((c) => !c.hard).map((c) => c.reason!));
@@ -124,11 +125,12 @@ function reviewLoan(w: Work): boolean {
     detail: `Tier ${tier || "none"}, est. APR ${percent(apr, 2)}, payment ${usd(monthly_payment)}/mo, DTI ${percent(dti)}` });
 
   const scored = bank.transactions(id, 30).filter((t) => t.fraud_score !== null), block = constants().settings.fraud_block_score;
-  const top = scored.reduce<(typeof scored)[number] | null>((best, t) => (best && best.fraud_score! >= t.fraud_score! ? best : t), null), worst = top?.fraud_score ?? 0;
-  w.step("fraud_screen", "Fraud model: recent account activity", "tool", { status: worst >= block ? "warn" : "ok",
-    data: { max_score_30d: worst, transaction: top?.id ?? null, scored_transactions: scored.length },
-    detail: `Highest fraud score in 30 days: ${fixed(worst, 2)} (block threshold ${fixed(block, 2)})` });
+  const top = scored.reduce<(typeof scored)[number] | null>((best, t) => (best && best.fraud_score! >= t.fraud_score! ? best : t), null), worst = top?.fraud_score ?? 0, held = bank.heldAccounts(id);
+  w.step("fraud_screen", "Fraud model: recent account activity", "tool", { status: worst >= block || held.length ? "warn" : "ok",
+    data: { max_score_30d: worst, transaction: top?.id ?? null, scored_transactions: scored.length, held_accounts: held },
+    detail: `Highest fraud score in 30 days: ${fixed(worst, 2)} (block threshold ${fixed(block, 2)})${held.length ? `; ${held.join(", ")} on hold` : ""}` });
   if (worst >= block) flags.push(`Fraud model score ${fixed(worst, 2)} blocks automated approval`);
+  if (held.length) flags.push(`${held.join(", ")} on hold: no automated approval`);
   w.cite("Retrieve governing policy sections (RAG)", "Consumer Credit Policy");
 
   const strengths: string[] = [];
@@ -142,7 +144,7 @@ function reviewLoan(w: Work): boolean {
   };
   w.drafted("loan_review.credit_memo");
   w.step("credit_memo", "Draft credit memo (LLM)", "llm", { status: "ok", data: memo, detail: memo.summary });
-  Object.assign(w.ctx, { application, customer, bureau, cashflow, checks, tier, apr, monthly_payment, dti, memo });
+  Object.assign(w.ctx, { application, customer, bureau, cashflow, booked_here, checks, tier, apr, monthly_payment, dti, memo });
   if (!blockers.length && !flags.length) return false;
 
   const req = { amount: app.amount, stages: authority.loanStages(app.amount) };
@@ -194,7 +196,7 @@ function closeLoan(w: Work) {
   }
   w.step("finalize", "Book loan / record decision (core banking API)", "action", { status: "ok", detail: summary, data: { outcome, booking } });
   w.finish(status, summary, { outcome, booking, memo: ctx.memo, notice, dti: ctx.dti, tier: ctx.tier, amount: ctx.application.amount },
-    blockers.length ? "high" : flags.length ? "medium" : "low");
+    blockers.length ? "high" : flags.length ? "medium" : "low", outcome === "returned");
 }
 
 // ---- vendor payment
@@ -231,8 +233,8 @@ function checkInvoice(w: Work): boolean {
   if (duplicate.duplicate) blockers.push("Duplicate invoice (same vendor and invoice number or amount within 7 days)");
 
   const s = v.sanctions;
-  w.step("sanctions_screen", "Sanctions screening of payee", "tool", { status: s.potential_hit ? "fail" : "ok", data: s,
-    detail: s.potential_hit ? `Potential hit: ${s.best_match!.name} (${s.best_match!.program}), score ${fixed(s.match_score, 2)}`
+  w.step("sanctions_screen", "Sanctions screening of payee", "tool", { status: s.potential_hit || s.prohibited_country ? "fail" : "ok", data: s,
+    detail: s.prohibited_country ? `Payments to ${s.prohibited_country} are prohibited` : s.unreadable ? "The name cannot be compared with the list" : s.potential_hit ? `Potential hit: ${s.best_match!.name} (${s.best_match!.program}), score ${fixed(s.match_score, 2)}`
       : `No match at or above ${fixed(s.threshold, 2)} (best ${fixed(s.match_score, 2)})` });
 
   const change = bank.bankChange(v);
@@ -254,16 +256,17 @@ function checkInvoice(w: Work): boolean {
 
   const { invoice_approval_limit: limit, approval_days, sanctions_approval_days } = constants().settings;
   if (inv.amount > limit) flags.push(`Invoice above ${usd(limit, 0)} requires a Payments Approver`);
-  const path = s.potential_hit ? "blocked" : blockers.length ? "rejected" : flags.length ? "approval" : "straight_through";
+  const path = s.prohibited_country ? "prohibited" : s.potential_hit ? "blocked" : blockers.length ? "rejected" : flags.length ? "approval" : "straight_through";
   const [status, detail] = {
     blocked: ["fail", "Payment blocked pending Compliance review (sanctions)"], rejected: ["fail", "Invoice rejected: duplicate"],
     approval: ["warn", `Human approval required (${flags.length} reasons)`], straight_through: ["ok", "Within policy: straight-through processing"],
+    prohibited: ["fail", `Payments to ${s.prohibited_country} are prohibited`],
   }[path];
   w.step("assess", "Decide the control path", "policy", { status, detail, data: { path, flags, blockers } });
   if (path === "blocked") blockers.push("Sanctions screening potential hit: payment blocked pending Compliance review");
   w.state.recommendation = path;
   Object.assign(w.ctx, { invoice, vendor, extracted, match, duplicate, sanctions: s, bank: change, payee_link: link });
-  if (path === "rejected" || path === "straight_through") return false;
+  if (path === "prohibited" || path === "rejected" || path === "straight_through") return false;
 
   w.request({
     action: path === "blocked" ? `Release ${usd(inv.amount)} payment to ${v.name} after Compliance clears the sanctions alert` : `Pay ${usd(inv.amount)} to ${v.name} (invoice ${inv.invoice_number})`,
@@ -276,15 +279,19 @@ function checkInvoice(w: Work): boolean {
 
 function closeInvoice(w: Work) {
   const { ctx, decision, state: { recommendation: path } } = w, inv = get("invoices", ctx.invoice.id)!, vendor = get("vendors", ctx.vendor.id)!;
-  const cleared = path !== "rejected" && (!decision || decision.decision === "approved");
-  // Screen again at the moment of release (policy section 7).
-  const stopped = !cleared ? null : path !== "blocked" && vendor.sanctions.potential_hit ? "a new sanctions match" : networks.payeeLink(vendor).held ? "a hold on the payee account" : null;
+  const cleared = path !== "prohibited" && path !== "rejected" && (!decision || decision.decision === "approved");
+  // Check again at the moment of release (policy sections 6 and 7).
+  const stopped = !cleared ? null : path !== "blocked" && vendor.sanctions.potential_hit ? "a new sanctions match" : networks.payeeLink(vendor).held ? "a hold on the payee account"
+    : bank.duplicateCheck(inv, true).duplicate ? "a duplicate of this invoice was paid" : ctx.match.matched && !bank.threeWayMatch(inv).matched ? "the purchase order was billed by another invoice" : null;
   let payment: ReturnType<typeof bank.schedulePayment> | null = null, outcome = "rejected", status = "rejected", summary: string;
   if (stopped) {
     outcome = "stopped";
     summary = `Stopped at release: ${stopped}. No payment made. The case can be started again.`;
+  } else if (path === "prohibited") {
+    patch("invoices", inv.id, { status: "blocked" });
+    summary = `Rejected automatically: payments to ${ctx.vendor.country} are prohibited. No payment made.`;
   } else if (path === "rejected") {
-    patch("invoices", inv.id, { status: "rejected" });
+    patch("invoices", inv.id, { status: "duplicate" });
     summary = "Rejected automatically: duplicate invoice. No payment made.";
   } else if (decision && decision.decision !== "approved") {
     patch("invoices", inv.id, { status: path === "blocked" ? "blocked" : "rejected" });
@@ -295,7 +302,7 @@ function closeInvoice(w: Work) {
     summary = `Payment ${payment.reference} for ${usd(ctx.invoice.amount)} to ${ctx.vendor.name} ${payment.status} for ${payment.scheduled_for} (${decision ? `approved by ${decision.by}` : "straight-through"})`;
   }
   w.step("execute", "Schedule payment / record outcome (payments API)", "action", { status: "ok", detail: summary, data: { outcome, payment } });
-  w.finish(status, summary, { outcome, payment, path, amount: ctx.invoice.amount }, stopped || path === "blocked" || path === "rejected" ? "high" : path === "approval" ? "medium" : "low", !!stopped);
+  w.finish(status, summary, { outcome, payment, path, amount: ctx.invoice.amount }, stopped || path === "prohibited" || path === "blocked" || path === "rejected" ? "high" : path === "approval" ? "medium" : "low", !!stopped);
 }
 
 // ---- alert triage
@@ -446,11 +453,20 @@ function titleOf(kind: Kind, subject: string): string | null {
   const a = get("alerts", subject);
   return a ? `${a.transaction.merchant}, ${a.transaction.country}: score ${fixed(a.score, 2)} for ${a.customer_id}` : null;
 }
+/** What became of a record that no longer needs a case: paid, approved, closed. */
+export function settled(kind: string, subject: string): string | null {
+  const [row, waiting] = kind === "loan_review" ? [get("loans", subject), "submitted"] : kind === "vendor_payment" ? [get("invoices", subject), "received"]
+    : kind === "aml_triage" ? [get("alerts", subject), "open"] : [undefined, ""];
+  if (!row || row.status === waiting) return null;
+  return row.status === "duplicate" ? "rejected as a duplicate" : row.status === "sar_filed" ? "filed" : row.status.replaceAll("_", " ");
+}
 /** Take the case. Returns the new run, or why it cannot be started. */
-export function create(user: Principal, kind: Kind, subject: string): Run | "gone" | "busy" {
+export function create(user: Principal, kind: Kind, subject: string): Run | string {
   const name = titleOf(kind, subject), key = caseKey(kind, subject), now = iso(clock.now());
-  if (name === null) return "gone";
-  if (all("runs").some((r) => r.case_key === key)) return "busy";
+  if (name === null) return "case not found";
+  if (all("runs").some((r) => r.case_key === key)) return "this case already has a workflow run";
+  const done = settled(kind, subject);
+  if (done) return `this case is already ${done}`;
   const run = put("runs", { id: newId(), workflow: kind, subject_id: subject, title: name, status: "running", risk_level: "low", summary: null, provider: "mock",
     created_by: user.email, created_role: user.role, case_key: key, created_at: now, updated_at: now, result: {}, steps: [], state: null });
   record({ ...by(user), action: "workflow.started", resource_type: "workflow_run", resource_id: run.id, details: { workflow: kind, subject_id: subject } });

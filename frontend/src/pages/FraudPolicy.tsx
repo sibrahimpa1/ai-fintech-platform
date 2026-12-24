@@ -225,8 +225,8 @@ function Proposal({ version: v, reload }: { version: Version; reload: () => Prom
 function Score() {
   const { busy, error, run } = useAction();
   const [form, setForm] = useState({ account_id: "A-1030-CA", amount: "1290", merchant: "VoltBox Electronics", category: "electronics", channel: "online", country: "RO", new_device: true });
-  const [res, setRes] = useState<{ score: number; decision: string; policy_version: number; contributions: Contribution[] } | null>(null);
-  const tone = res?.decision === "block" ? "bad" : res?.decision === "review" ? "warn" : "good";
+  const [res, setRes] = useState<{ score: number; decision: string; on_hold: boolean; policy_version: number; contributions: Contribution[] } | null>(null);
+  const tone = res?.on_hold || res?.decision === "block" ? "bad" : res?.decision === "review" ? "warn" : "good";
   const text = (k: "account_id" | "amount" | "merchant" | "country") => ({ className: "field", required: true, value: form[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: k === "country" ? e.target.value.toUpperCase() : e.target.value }) });
   return (
     <Section title="Try a transaction" icon={CreditCard}>
@@ -242,7 +242,7 @@ function Score() {
       <div aria-live="polite">{error && <div className="mt-4"><ErrorNote error={error} /></div>}
         {res && (
           <div className="enter well mt-5">
-            <div className="mb-4 flex items-center gap-4"><Ring value={res.score} text={res.score.toFixed(2)} tone={tone} /><div><div className="text-xl font-semibold">{{ block: "Block", review: "Review", allow: "Allow" }[res.decision]}</div><div className="text-sm text-mute">Policy version {res.policy_version}</div></div></div>
+            <div className="mb-4 flex items-center gap-4"><Ring value={res.score} text={res.score.toFixed(2)} tone={tone} /><div><div className="text-xl font-semibold">{{ block: "Block", review: "Review", allow: "Allow" }[res.decision]}</div><div className="text-sm text-mute">{res.on_hold ? "Account on hold" : `Policy version ${res.policy_version}`}</div></div></div>
             <Drivers items={res.contributions} />
           </div>
         )}</div>

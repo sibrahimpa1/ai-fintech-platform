@@ -101,8 +101,28 @@ def _title(db: Session, workflow: str, subject_id: str) -> str:
     return f"{t.merchant}, {t.country}: score {alert.score:.2f} for {alert.customer_id}"
 
 
+OPEN = {"loan_review": (LoanApplication, "submitted"), "vendor_payment": (Invoice, "received"), "aml_triage": (FraudAlert, "open")}
+SETTLED = {"duplicate": "rejected as a duplicate", "sar_filed": "filed"}
+
+
+def settled(db: Session, workflow: str, subject_id: str) -> str | None:
+    """What became of a record that no longer needs a case: paid, approved, closed."""
+    model, waiting = OPEN.get(workflow, (None, None))
+    row = model and db.get(model, subject_id)
+    return None if row is None or row.status == waiting else SETTLED.get(row.status, row.status.replace("_", " "))
+
+
+def create(db: Session, workflow: str, subject_id: str, user: Principal) -> WorkflowRun:
+    """Take a case that still needs a decision. An invoice that was paid must not be paid again."""
+    title = _title(db, workflow, subject_id)
+    taken = db.execute(select(WorkflowRun.id).where(WorkflowRun.case_key == engine.case_key(workflow, subject_id))).first()
+    if taken is None and (done := settled(db, workflow, subject_id)):
+        raise engine.CaseSettled(f"this case is already {done}")
+    return engine.create_run(db, workflow, subject_id, user, title)
+
+
 def start(db: Session, workflow: str, subject_id: str, user: Principal) -> str:
-    run = engine.create_run(db, workflow, subject_id, user, _title(db, workflow, subject_id))
+    run = create(db, workflow, subject_id, user)
     engine.drive(run.id, run.lease_token)
     return run.id
 

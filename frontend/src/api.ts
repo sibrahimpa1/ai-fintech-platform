@@ -71,7 +71,7 @@ export interface CaseRow {
 export interface CaseList { rows: CaseRow[]; total: number; counts: Record<string, number>; kinds: Record<string, number>; now: string }
 export interface CaseFacts {
   kind: Kind; subject_id: string; title: string; amount: number | null; customer_id: string | null;
-  facts: { label: string; value: string }[]; run_id: string | null; previous: string | null;
+  facts: { label: string; value: string }[]; run_id: string | null; previous: string | null; settled: string | null;
 }
 
 export interface EvidenceItem { id: string; label: string; value: string; source: string; ref: string | null }

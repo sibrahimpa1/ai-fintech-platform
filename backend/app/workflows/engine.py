@@ -244,6 +244,10 @@ class CaseBusy(Exception):
     """Another run already owns this case."""
 
 
+class CaseSettled(CaseBusy):
+    """The record behind the case was already decided, here or in another system."""
+
+
 def case_key(workflow: str, subject_id: str) -> str:
     return f"{workflow}:{subject_id}"
 

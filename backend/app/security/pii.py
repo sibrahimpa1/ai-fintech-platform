@@ -13,6 +13,7 @@ from collections import Counter
 from typing import Any
 
 PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
+    ("iban", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})\b"), "[IBAN]"),
     ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[SSN]"),
     ("card", re.compile(r"\b(?:\d[ -]?){13,16}\b"), "[CARD]"),
     ("account", re.compile(r"\b\d{9,12}\b"), "[ACCOUNT]"),

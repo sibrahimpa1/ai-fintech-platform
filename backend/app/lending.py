@@ -14,6 +14,7 @@ from app.models import Account, Customer, LoanApplication
 
 MIN_AMOUNT, MAX_AMOUNT = 1_000, 75_000
 TERMS = (12, 24, 36, 48, 60)
+MAX_LOANS = 2
 MIN_SCORE, MAX_DTI, STANDARD_DTI, MAX_NSF, MIN_EMPLOYMENT = 640, 0.43, 0.36, 3, 6
 INCOME_SHOCKS = (0.0, 0.1, 0.2, 0.3)
 DEBT_SHOCKS = (0.0, 0.1, 0.25, 0.5)
@@ -26,14 +27,17 @@ REASON_CODES = {
     "nsf": ("R04", "Insufficient funds on recent account activity"),
     "employment": ("R05", "Length of employment"),
     "term": ("R06", "Requested term not available for this amount"),
+    "exposure": ("R07", "Amount of credit already open with us"),
 }
 
 
-def assess(*, amount: float, term: int, score: int, income: float, debt: float, nsf: int, employment: int) -> dict:
-    """Every credit policy check for one offer. `income` and `debt` are monthly."""
+def assess(*, amount: float, term: int, score: int, income: float, debt: float, nsf: int, employment: int,
+           loans: int = 0, owed: float = 0.0) -> dict:
+    """Every credit policy check for one offer. `income` and `debt` are monthly; `loans` and `owed` are the
+    customer's other open loans with us, whose payments are part of `debt`."""
     limit = get_settings().loan_auto_approve_limit
     tier = service.pricing_tier(score)
-    apr = tier[1] if tier else 0.2499
+    apr = tier[1] if tier else service.DEFAULT_APR
     payment = service.monthly_payment(amount, apr, term)
     dti = (debt + payment) / income if income > 0 else 9.99
     term_ok = term in TERMS and (amount > 5_000 or term <= 36)
@@ -42,6 +46,9 @@ def assess(*, amount: float, term: int, score: int, income: float, debt: float, 
          "passed": MIN_AMOUNT <= amount <= MAX_AMOUNT, "hard": True},
         {"key": "score", "check": "Credit score at least 640", "value": str(score), "passed": score >= MIN_SCORE,
          "hard": True},
+        {"key": "exposure", "check": "At most two open loans and $75,000 together",
+         "value": f"{loans + 1} {'loan' if loans == 0 else 'loans'}, ${owed + amount:,.0f}",
+         "passed": loans == 0 or (loans < MAX_LOANS and owed + amount <= MAX_AMOUNT), "hard": True},
         {"key": "dti", "check": "DTI at most 43%", "value": f"{dti:.1%}", "passed": dti <= MAX_DTI, "hard": True},
         {"key": "dti_standard", "check": "DTI at most 36% (else compensating factors)", "value": f"{dti:.1%}",
          "passed": dti <= STANDARD_DTI, "hard": False,
@@ -66,9 +73,9 @@ def assess(*, amount: float, term: int, score: int, income: float, debt: float, 
 
 def inputs(db: Session, app: LoanApplication) -> dict:
     c = db.get(Customer, app.customer_id)
-    cash = service.cashflow_summary(db, app.customer_id, days=90)
+    cash, here = service.cashflow_summary(db, app.customer_id, days=90), service.booked_here(db, app)
     return {"score": c.credit_score, "income": cash["verified_monthly_income"] or c.annual_income / 12,
-            "debt": c.monthly_debt, "nsf": cash["nsf_events"], "employment": c.employment_months,
+            "debt": round(c.monthly_debt + here["monthly_payment"], 2), "loans": here["loans"], "owed": here["principal"], "nsf": cash["nsf_events"], "employment": c.employment_months,
             "spend": cash["monthly_spend"]}
 
 

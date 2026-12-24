@@ -1,21 +1,23 @@
 /** Credit policy arithmetic. A port of backend/app/lending.py. */
-import { cashflow, monthlyPayment } from "./bank.ts";
+import { bookedHere, cashflow, monthlyPayment, tier as tierOf } from "./bank.ts";
 import { all, constants, get } from "./db.ts";
 import { percent, round, sum, usd } from "./py.ts";
 import type { Loan } from "./types.ts";
 
-interface Facts { score: number; income: number; debt: number; nsf: number; employment: number }
+interface Facts { score: number; income: number; debt: number; nsf: number; employment: number; loans: number; owed: number }
 export interface Base extends Facts { spend: number }
 
 /** Every credit policy check for one offer. Income and debt are monthly. */
-export function assess({ amount, term, score, income, debt, nsf, employment }: Facts & { amount: number; term: number }) {
+export function assess({ amount, term, score, income, debt, nsf, employment, loans, owed }: Facts & { amount: number; term: number }) {
   const { lending: p, settings: { loan_auto_approve_limit: limit } } = constants();
-  const priced = p.tiers.find(([minimum]) => score >= minimum), tier = priced?.[1] ?? null, apr = priced?.[2] ?? 0.2499;
+  const { tier, apr } = tierOf(score);
   const payment = monthlyPayment(amount, apr, term), dti = income > 0 ? (debt + payment) / income : 9.99;
   const share = percent(dti), money = usd(amount, 0);
   const checks = [
     { key: "amount", check: "Loan amount within $1,000-$75,000", value: money, passed: amount >= p.min_amount && amount <= p.max_amount, hard: true },
     { key: "score", check: "Credit score at least 640", value: String(score), passed: score >= p.min_score, hard: true },
+    { key: "exposure", check: "At most two open loans and $75,000 together", value: `${loans + 1} ${loans ? "loans" : "loan"}, ${usd(owed + amount, 0)}`,
+      passed: !loans || (loans < p.max_loans && owed + amount <= p.max_amount), hard: true },
     { key: "dti", check: "DTI at most 43%", value: share, passed: dti <= p.max_dti, hard: true },
     { key: "dti_standard", check: "DTI at most 36% (else compensating factors)", value: share, passed: dti <= p.standard_dti, hard: false,
       reason: `DTI ${share} is between 36% and 43%: compensating factors must be documented` },
@@ -34,8 +36,8 @@ export function assess({ amount, term, score, income, debt, nsf, employment }: F
 }
 
 export function inputs(app: Loan): Base {
-  const c = get("customers", app.customer_id)!, cash = cashflow(app.customer_id);
-  return { score: c.credit_score, income: cash.verified_monthly_income || c.annual_income / 12, debt: c.monthly_debt, nsf: cash.nsf_events,
+  const c = get("customers", app.customer_id)!, cash = cashflow(app.customer_id), here = bookedHere(app);
+  return { score: c.credit_score, income: cash.verified_monthly_income || c.annual_income / 12, debt: round(c.monthly_debt + here.monthly_payment, 2), loans: here.loans, owed: here.principal, nsf: cash.nsf_events,
     employment: c.employment_months, spend: cash.monthly_spend };
 }
 

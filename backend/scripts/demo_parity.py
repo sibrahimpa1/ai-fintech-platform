@@ -65,7 +65,7 @@ class Trace:
             self.heads[email] = {"Authorization": f"Bearer {token}"}
             self.entries.append({"login": email, "at": demo_data.ms(self.now)})
         self.people = list(self.heads)
-        self.n, self.fresh = 0, set()
+        self.n, self.borrowers = 0, []
 
     def pick(self, *options):
         return self.rng.choice(options)
@@ -101,7 +101,8 @@ class Trace:
     def new_vendor(self, db) -> Vendor:
         self.n += 1
         listed = self.rng.choice(db.execute(select(SanctionsEntry)).scalars().all())
-        name = self.pick(f"Harbor Supply {self.n} LLC", f"Nordwind Tools {self.n}", listed.name, listed.name + " Trading Ltd", listed.name[:-2])
+        name = self.pick(f"Harbor Supply {self.n} LLC", f"Nordwind Tools {self.n}", listed.name, listed.name + " Trading Ltd", listed.name[:-2],
+                         "Волков Маритиме Традинг", "黄金新月航运", "Trading Volkóv Maritime")
         changed = self.pick(None, None, 0, 5, 29, 30, 31, 90)
         account = self.rng.choice(db.execute(select(Account).where(Account.kind == "checking")).scalars().all()) if self.rng.random() < 0.25 else None
         if self.rng.random() < 0.1:
@@ -123,9 +124,13 @@ class Trace:
         if rng.random() < 0.9:
             po = PurchaseOrder(id=f"PO-8{self.n:03d}", vendor_id=v.id, amount=round(amount * self.pick(1, 1, 1, 0.98, 0.979, 1.02, 1.1), 2),
                                description="Services", goods_received=rng.random() < 0.9)
-            self.add(db, "purchase_orders", po, "id", "vendor_id", "amount", "description", "goods_received")
+            if rng.random() < 0.2:  # an order that was billed before, or another vendor's
+                po = rng.choice(db.execute(select(PurchaseOrder).order_by(PurchaseOrder.id.desc()).limit(12)).scalars().all())
+                amount = self.pick(amount, po.amount, po.amount / 2)
+            else:
+                self.add(db, "purchase_orders", po, "id", "vendor_id", "amount", "description", "goods_received")
         mine = db.execute(select(Invoice).where(Invoice.vendor_id == v.id)).scalars().all()
-        number = rng.choice(mine).invoice_number.replace("-", " 0") if mine and rng.random() < 0.15 else f"{v.id[2:]}-{self.n:05d}"
+        number = self.pick(lambda n: n.replace("-", " 0"), lambda n: n.replace("-", ""), str.lower)(rng.choice(mine).invoice_number) if mine and rng.random() < 0.15 else f"{v.id[2:]}-{self.n:05d}"
         day = self.now.date() - timedelta(days=rng.randint(0, 40))
         shown = amount if rng.random() < 0.85 else amount + self.pick(0.01, 100)
         text = (f"INVOICE\nFrom: {v.name if rng.random() < 0.9 else v.name + ' Group'}\nInvoice No: {number if ' ' not in number else number.split()[0]}\nDate: {day}\n"
@@ -138,6 +143,11 @@ class Trace:
     def new_loan(self, db) -> str:
         self.n += 1
         c = self.rng.choice(db.execute(select(Customer)).scalars().all())
+        if self.borrowers and self.rng.random() < 0.4:
+            c = db.get(Customer, self.rng.choice(self.borrowers[-6:]))
+        elif self.rng.random() < 0.1:
+            c = db.get(Customer, self.pick("C-1201", "C-1204", "C-1030"))
+        self.borrowers.append(c.id)
         if self.rng.random() < 0.6:
             self.change(db, c, credit_score=self.pick(600, 639, 640, 699, 700, 719, 720, 760, 810), employment_months=self.pick(0, 5, 6, 23, 24, 80),
                         monthly_debt=float(self.pick(0, 300, 900, 1_800, 2_600)))
@@ -202,8 +212,7 @@ class Trace:
         self.call("POST", f"/api/approvals/{a.id}/{key}", body, self.pick(self.people[0], *self.people))
 
     def edit(self, db):
-        rows = [a for a in db.execute(select(Approval).where(Approval.status == "pending").order_by(Approval.id)).scalars()
-                if a.draft and a.run.subject_id not in self.fresh]  # digits in a new alert's random id would count as evidence
+        rows = [a for a in db.execute(select(Approval).where(Approval.status == "pending").order_by(Approval.id)).scalars() if a.draft]
         a = self.rng.choice(rows) if rows else self.approval(db)
         d, rng = a.draft or {"version": 1, "claims": [{"text": "x", "evidence": []}], "evidence": []}, self.rng
         claims, ids = [{"text": c["text"], "evidence": list(c["evidence"])} for c in d["claims"]], [e["id"] for e in d["evidence"]] + ["E99"]
@@ -211,7 +220,9 @@ class Trace:
             c = rng.choice(claims)
             c["text"] = self.pick(
                 c["text"], c["text"].replace("0", "1", 1), c["text"].replace(".00", ""), c["text"] + " Seen on November 3, 2026 and 2026-10-30.", c["text"] + " Twelve of 3 at 12%.",
-                c["text"].replace("customers", "people"), "  ", "It was $9,000.5 on May 12, by C-1030 and T26AB12345678.", "In March 7 three paid 4.5 to INV-3002,", c["text"] + "\u00a0\nabout  $14,820")
+                c["text"].replace("customers", "people"), "  ", "It was $9,000.5 on May 12, by C-1030 and T26AB12345678.", "In March 7 three paid 4.5 to INV-3002,", c["text"] + "\u00a0\nabout  $14,820",
+                c["text"] + " Nov 3 and 3 November 2025, 41 of 92.", "It moved $3 million, 2k and twenty-five thousand, 42 percent of two hundred and five.",
+                c["text"].replace("2026", "2025"), "The TRANSACTION had ４１ parts, ٣ of them for €30 or 1,2,3.", c["text"].replace("$", ""), "A dozen, one hundred, zero, one. 7f3a92b41c08.")
             if ids and rng.random() < 0.5:
                 c["evidence"] = rng.sample(ids, rng.randint(0, min(4, len(ids))))
         if rng.random() < 0.3:
@@ -289,11 +300,10 @@ class Trace:
     def pay(self, db):
         rng = self.rng
         t = rng.choice(db.execute(select(Transaction).where(Transaction.is_fraud).order_by(Transaction.id).limit(60)).scalars().all())
-        r = self.call("POST", "/api/transactions", {
+        self.call("POST", "/api/transactions", {
             "account_id": self.pick(t.account_id, t.account_id, "A-1030-CA", "A-0"), "amount": self.pick(12.5, 80, 640.4, 1_290, 4_999.99, 0), "merchant": self.pick("VoltBox Electronics", t.merchant, "FreshCart Market"),
             "category": self.pick("groceries", "electronics", "gift_cards", "crypto", "cash", "other"), "channel": self.pick("online", "atm", "card_present"),
-            "country": self.pick("US", "RO", "NG", "us"), "new_device": rng.random() < 0.5} | ({"ts": f"2026-11-05T03:{rng.randint(10, 59)}:{len(self.entries) % 60:02d}Z"} if rng.random() < 0.3 else {}))
-        self.fresh.add(r.json().get("alert_id"))
+            "country": self.pick("US", "RO", "NG", "us"), "new_device": rng.random() < 0.5} | ({"ts": f"2026-11-05T03:{rng.randint(10, 59)}:{len(self.entries) % 60:02d}{self.pick('Z', '+02:00', '-05:00')}"} if rng.random() < 0.3 else {}))
 
     def look(self, db):
         q = self.pick("", "&q=c-10", "&q=LA-", "&q=INV-3", "&q=score", "&q= Harbor ", "&q=%25")
@@ -316,11 +326,62 @@ class Trace:
         if self.rng.random() < 0.5:
             self.entries.append({"expire": engine.expire_overdue(), "at": demo_data.ms(self.now)})
 
+    # -------------------------------------------------------- what chance rarely brings together
+
+    def bill(self, db, vendor: str, amount: float, number: str, days_ago: int, po: str | None = None) -> str:
+        self.n += 1
+        if po is None:
+            po = f"PO-9{self.n:03d}"
+            self.add(db, "purchase_orders", PurchaseOrder(id=po, vendor_id=vendor, amount=amount, description="Services", goods_received=True),
+                     "id", "vendor_id", "amount", "description", "goods_received")
+        day = (self.now.date() - timedelta(days=days_ago)).isoformat()
+        inv = Invoice(id=f"INV-9{self.n:03d}", vendor_id=vendor, po_id=po, invoice_number=number, amount=amount, invoice_date=day, due_date=day, status="received",
+                      raw_text=f"INVOICE\nFrom: {db.get(Vendor, vendor).name}\nInvoice No: {number}\nDate: {day}\nPO Reference: {po}\nAmount Due: ${amount:,.2f}\nTerms: Net 30\n")
+        self.add(db, "invoices", inv, "id", "vendor_id", "po_id", "invoice_number", "amount", "invoice_date", "due_date", "raw_text", "status")
+        return inv.id
+
+    def case(self, db, kind: str, subject: str, sign: str | None = None):
+        maya, theo = self.people[0], self.people[1]
+        run_id = self.call("POST", "/api/workflows", {"workflow": kind, "subject_id": subject}, maya).json().get("id")
+        self.call("GET", f"/api/cases/{kind}/{subject}", None, maya)
+        if run_id is None:
+            return None
+        found = self.call("GET", f"/api/workflows/{run_id}", None, maya).json()["approvals"]
+        if found and sign:
+            self.sign_as(db, found[0]["id"], sign, theo)
+        return found[0]["id"] if found else None
+
+    def sign_as(self, db, approval_id: str, decision: str, user: str):
+        run_id = self.call("POST", f"/api/approvals/{approval_id}/decision", {"decision": decision, "comment": "ok"}, user).json()["run_id"]
+        kind, subject = db.execute(select(WorkflowRun.workflow, WorkflowRun.subject_id).where(WorkflowRun.id == run_id)).one()
+        self.call("GET", f"/api/workflows/{run_id}")
+        self.call("GET", f"/api/cases/{kind}/{subject}")
+
+    def scenes(self, db):
+        """Two invoices on one order and two copies of an invoice, both waiting while the other is paid; a
+        paid invoice started again; a payment from an account on hold."""
+        theo = self.people[1]
+        one = self.bill(db, "V-201", 14_000.0, "SC-1", 30)
+        two = self.bill(db, "V-201", 14_000.0, "SC-2", 0, db.get(Invoice, one).po_id)
+        for a in [self.case(db, "vendor_payment", i) for i in (one, two)]:
+            self.sign_as(db, a, "approved", theo)
+        late = self.bill(db, "V-207", 12_600.0, "SC-88", 1)
+        waiting = self.case(db, "vendor_payment", late)
+        self.case(db, "vendor_payment", self.bill(db, "V-207", 9_400.0, "SC0088", 4))
+        self.sign_as(db, waiting, "approved", theo)
+        for subject in (late, "INV-3006"):
+            self.case(db, "vendor_payment", subject)
+        self.case(db, "network_case", "NET-1201", "approved")
+        self.call("POST", "/api/transactions", {"account_id": "A-1201-CH", "amount": 12.5, "merchant": "FreshCart Market", "category": "groceries",
+                                                "channel": "card_present"}, self.people[0])
+
     networks = ("NET-1030",)
 
     def run(self, steps: int):
         acts = [(self.start, 24), (self.bulk, 3), (self.sign, 30), (self.condition, 6), (self.edit, 9), (self.delegate, 9), (self.rule_out, 3), (self.release, 1),
                 (self.records, 5), (self.policy, 3), (self.pay, 4), (self.look, 20), (self.wait, 3)]
+        with SessionLocal() as db:
+            self.scenes(db)
         for _ in range(steps):
             self.now += timedelta(milliseconds=self.rng.randint(1_000, 90_000))
             with SessionLocal() as db:

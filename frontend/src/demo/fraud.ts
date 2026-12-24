@@ -1,6 +1,7 @@
 /** The fraud model, the decision policy and its simulator. A port of backend/app/fraud. */
 import type { Contribution } from "../api.ts";
 import { Signer } from "./authority.ts";
+import { heldAccounts } from "./bank.ts";
 import { all, by, clock, constants, fail, file, get, newId, patch, put, record, transactionsOf } from "./db.ts";
 import { DAY, date, fixed, iso, round, time, usd } from "./py.ts";
 import type { Alert, Assumptions, Policy, Principal, RawContribution, Txn } from "./types.ts";
@@ -68,7 +69,7 @@ export function ingest(user: Principal, body: { account_id: string; amount: numb
     country, new_device, nsf: false, is_fraud: false, fraud_score: null };
   const result = explain(features(txn)), policy = activePolicy();
   put("transactions", { ...txn, fraud_score: result.score });
-  const decision = result.score >= policy.block_threshold ? "block" : result.score >= policy.review_threshold && amount >= policy.min_review_amount ? "review" : "allow";
+  const held = heldAccounts(txn.customer_id).includes(account.id), decision = result.score >= policy.block_threshold ? "block" : result.score >= policy.review_threshold && amount >= policy.min_review_amount ? "review" : "allow";
   let alert: Alert | null = null;
   if (decision !== "allow") {
     const { id, ts, direction } = txn;
@@ -76,7 +77,7 @@ export function ingest(user: Principal, body: { account_id: string; amount: numb
       created_at: now, transaction: { id, ts, amount, merchant, category, channel, country, new_device, direction } });
   }
   record({ ...by(user), action: "transaction.scored", resource_type: "transaction", resource_id: txn.id, details: { score: result.score, alert: alert?.id ?? null } });
-  return { transaction_id: txn.id, score: result.score, alert_id: alert?.id ?? null, base_log_odds: result.base_log_odds, decision, policy_version: policy.version,
+  return { transaction_id: txn.id, score: result.score, alert_id: alert?.id ?? null, base_log_odds: result.base_log_odds, decision: held ? "block" : decision, on_hold: held, policy_version: policy.version,
     contributions: result.contributions.map((c) => ({ ...c, text: describe(c) })) };
 }
 

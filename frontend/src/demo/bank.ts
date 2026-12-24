@@ -1,5 +1,5 @@
 /** The bank's records and checks. A port of backend/app/bank/service.py. */
-import { all, clock, get, newId, patch, put, transactionsOf } from "./db.ts";
+import { all, clock, constants, get, newId, patch, put, transactionsOf } from "./db.ts";
 import { DAY, date, iso, round, sha256, sum, time, usd } from "./py.ts";
 import type { Invoice, Loan, Run, Txn, Vendor } from "./types.ts";
 
@@ -27,7 +27,23 @@ export function cashflow(customer: string, days = 90) {
   };
 }
 
+export const heldAccounts = (customer: string) =>
+  [...new Set(all("holds").filter((h) => h.released_at === null && get("accounts", h.account_id)!.customer_id === customer).map((h) => h.account_id))].sort();
+
 // ---- credit
+
+export function tier(score: number) {
+  const { tiers, default_apr } = constants().lending, priced = tiers.find(([least]) => score >= least);
+  return { tier: priced?.[1] ?? null, apr: priced?.[2] ?? default_apr };
+}
+/** The customer's other open loans with us, which the bureau does not know yet. The rate is the one of today's score. */
+export function bookedHere(app: Loan) {
+  const { apr } = tier(get("customers", app.customer_id)!.credit_score);
+  const others = all("loans").filter((l) => l.customer_id === app.customer_id && l.id !== app.id && l.status === "approved")
+    .sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((l) => { const a = get("accounts", l.id.replace("LA-", "L-")); return a?.status === "open" ? [{ l, a }] : []; });
+  return { loans: others.length, principal: round(sum(others.map(({ a }) => -a.balance)), 2),
+    monthly_payment: round(sum(others.map(({ l }) => monthlyPayment(l.amount, apr, l.term_months))), 2) };
+}
 
 export function monthlyPayment(amount: number, apr: number, months: number) {
   const r = apr / 12;
@@ -46,23 +62,33 @@ export function bookLoan(app: Loan, apr: number) {
 
 // ---- payables
 
+const paid = (i: Invoice) => i.status === "scheduled" || i.status === "paid";
+/** Against what is left of the purchase order: invoices already paid on it count. */
 export function threeWayMatch(inv: Invoice) {
   const po = get("purchase_orders", inv.po_id);
   if (!po) return { matched: false, reason: "no purchase order on file", po: null };
-  const diff = inv.amount - po.amount, tolerance = Math.min(0.02 * po.amount, 250), within = Math.abs(diff) <= tolerance;
+  const billed = sum(all("invoices").filter((i) => i.po_id === po.id && i.id !== inv.id && paid(i)).sort((a, b) => (a.id < b.id ? -1 : 1)).map((i) => i.amount));
+  const diff = billed + inv.amount - po.amount, tolerance = Math.min(0.02 * po.amount, 250), within = Math.abs(diff) <= tolerance;
   const { id, amount, description, goods_received } = po;
-  return {
-    matched: within && goods_received, po: { id, amount, description, goods_received }, difference: round(diff, 2), tolerance: round(tolerance, 2),
-    within_tolerance: within, reason: within && goods_received ? null : within ? "goods receipt missing"
-      : `amount differs from PO by ${usd(Math.abs(diff))} (tolerance ${usd(tolerance)})`,
-  };
+  const reason = po.vendor_id !== inv.vendor_id ? `${id} belongs to another vendor`
+    : !within ? billed ? `${usd(billed)} of the ${usd(amount)} on ${id} is already billed` : `amount differs from PO by ${usd(Math.abs(diff))} (tolerance ${usd(tolerance)})`
+      : goods_received ? null : "goods receipt missing";
+  return { matched: reason === null, po: { id, amount, description, goods_received }, billed: round(billed, 2), difference: round(diff, 2), tolerance: round(tolerance, 2),
+    within_tolerance: within, reason };
 }
+const groups = (n: string) => n.normalize("NFKC").toUpperCase().match(/\p{Nd}+|[\p{L}\p{Nl}\p{No}]+/gu) ?? [];
 /** Policy section 6: compare without spaces, dashes and leading zeros. */
-const invoiceNumber = (n: string) => n.toUpperCase().split(/[^A-Z0-9]+/).map((p) => p.replace(/^0+/, "")).join("");
-export function duplicateCheck(inv: Invoice) {
-  const others = all("invoices").filter((i) => i.vendor_id === inv.vendor_id && i.id !== inv.id);
+const invoiceNumber = (n: string) => groups(n).map((p) => p.replace(/^0+/, "")).join("");
+/** Zeros also lead inside a number written with dashes, so "2026-0118" is the same as both "2026-118" and "20260118". */
+export const sameNumber = (a: string, b: string) => invoiceNumber(a) === invoiceNumber(b) || invoiceNumber(groups(a).join("")) === invoiceNumber(groups(b).join(""));
+/** Of several copies the one that came first goes through, and any that was paid, blocked or turned down by a
+ * person ends the matter. A copy that was itself refused as a duplicate does not count. */
+export function duplicateCheck(inv: Invoice, paidOnly = false) {
+  const first = (i: Invoice) => i.invoice_date < inv.invoice_date || (i.invoice_date === inv.invoice_date && i.id < inv.id);
+  const others = all("invoices").filter((i) => i.vendor_id === inv.vendor_id && i.id !== inv.id && (paid(i) || (!paidOnly && i.status !== "duplicate" && (i.status !== "received" || first(i)))))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
   const days = (i: Invoice) => Math.abs(time(i.invoice_date) - time(inv.invoice_date)) / DAY;
-  const found = new Set([...others.filter((i) => invoiceNumber(i.invoice_number) === invoiceNumber(inv.invoice_number)),
+  const found = new Set([...others.filter((i) => sameNumber(i.invoice_number, inv.invoice_number)),
     ...others.filter((i) => Math.abs(i.amount - inv.amount) < 0.01 && days(i) <= 7)]);
   return { duplicate: found.size > 0, matches: [...found].map(({ id, invoice_number, amount, status }) => ({ id, invoice_number, amount, status })) };
 }
@@ -106,7 +132,7 @@ export function fingerprint({ workflow, subject_id }: Pick<Run, "workflow" | "su
   }
   if (workflow === "loan_review") {
     const a = get("loans", subject_id)!, c = get("customers", a.customer_id)!;
-    return JSON.stringify([a.customer_id, a.amount, a.term_months, c.credit_score, c.monthly_debt, c.annual_income, c.employment_months]);
+    return JSON.stringify([a.customer_id, a.amount, a.term_months, c.credit_score, c.monthly_debt, c.annual_income, c.employment_months, bookedHere(a), heldAccounts(c.id)]);
   }
   return null;
 }

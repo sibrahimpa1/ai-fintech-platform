@@ -16,6 +16,7 @@ from app.db import get_db
 from app.models import Approval, FraudAlert, Invoice, LoanApplication, Transaction, Vendor, WorkflowRun
 from app.security.auth import Principal, require
 from app.workflows import engine
+from app.workflows.history import settled
 
 router = APIRouter(prefix="/api", tags=["cases"])
 
@@ -151,7 +152,8 @@ def case_facts(kind: str, subject_id: str, db: Session = Depends(get_db),
         raise HTTPException(404, "case not found")
     return {"kind": kind, "subject_id": subject_id, "title": title, "amount": amount, "customer_id": customer_id,
             "facts": [{"label": k, "value": v} for k, v in facts],
-            "run_id": run.id if run is not None and run.status != "expired" else None,
+            "run_id": run.id if run is not None and run.case_key is not None else None,
+            "settled": settled(db, kind, subject_id) if run is None or run.case_key is None else None,
             "previous": run.summary if run is not None and run.case_key is None else None}
 
 
