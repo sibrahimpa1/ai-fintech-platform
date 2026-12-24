@@ -22,6 +22,7 @@ locals {
     DOCUMENTS_BUCKET      = var.documents_bucket_name
     AUDIT_EXPORT_BUCKET   = var.audit_bucket_name
     SEED_DEMO_DATA        = "false"
+    TRUSTED_PROXY_HOPS    = "1" # the ALB appends the client address
   }
 
   # Secrets resolved by the ECS agent at task start; values never touch

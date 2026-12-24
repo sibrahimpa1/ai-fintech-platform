@@ -28,8 +28,18 @@ from app.config import get_settings
 from app.models import Chunk, Document
 from app.rag.embeddings import load_embedder
 
+MAX_PDF_PAGES = 300
+MAX_TEXT_CHARS = 2_000_000
 MAX_WORDS = 170
 OVERLAP = 40
+
+
+class UnreadableDocument(ValueError):
+    """The file has the right type but cannot be indexed."""
+
+
+class DocumentExists(ValueError):
+    """An upload would silently replace a document already in the library."""
 
 
 @dataclass
@@ -223,17 +233,56 @@ def ingest_file(db: Session, path: Path, uploaded_by: str = "system") -> Documen
     return store(db, parsed, path.name, sha, uploaded_by)
 
 
-def ingest_bytes(db: Session, filename: str, data: bytes, uploaded_by: str) -> Document:
+def _check_pdf(data: bytes) -> None:
+    if not data[:1024].lstrip().startswith(b"%PDF-"):
+        raise UnreadableDocument("This is not a PDF file")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        encrypted, pages = reader.is_encrypted, 0 if reader.is_encrypted else len(reader.pages)
+    except Exception as exc:  # pypdf raises many types on malformed input
+        raise UnreadableDocument("The PDF could not be read") from exc
+    if encrypted:
+        raise UnreadableDocument("The PDF is password protected")
+    if pages > MAX_PDF_PAGES:
+        raise UnreadableDocument(f"The PDF has {pages} pages; the limit is {MAX_PDF_PAGES}")
+
+
+def ingest_bytes(db: Session, filename: str, data: bytes, uploaded_by: str,
+                 replace: bool = False) -> tuple[Document, str | None]:
+    """Index an uploaded file. Returns the document and the hash of the one it replaced.
+
+    The id can come from the file's own metadata, so a file could claim to be the credit
+    policy. Replacing a document that workflows cite has to be asked for explicitly."""
     sha = hashlib.sha256(data).hexdigest()
-    path = Path(filename)
-    if path.suffix.lower() == ".pdf":
-        parsed = parse_pdf(path, data)
-    elif path.suffix.lower() in (".md", ".txt", ".markdown"):
-        parsed = parse_markdown(path, data.decode("utf-8", errors="replace"))
+    path = Path(Path(filename.replace("\\", "/")).name[:200])
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        _check_pdf(data)
+        try:
+            parsed = parse_pdf(path, data)
+        except Exception as exc:
+            raise UnreadableDocument("The PDF could not be read") from exc
+    elif suffix in (".md", ".txt", ".markdown"):
+        if b"\x00" in data:
+            raise UnreadableDocument("The file is not text")
+        try:
+            parsed = parse_markdown(path, data.decode("utf-8-sig"))
+        except ValueError as exc:  # includes UnicodeDecodeError
+            raise UnreadableDocument("The file is not UTF-8 text with well-formed front matter") from exc
     else:
         raise ValueError("Only PDF, Markdown and text files are supported")
+    chars = sum(len(t) for _, _, t in parsed.sections)
+    if not chars:
+        raise UnreadableDocument("No text found in the file")
+    if chars > MAX_TEXT_CHARS:
+        raise UnreadableDocument("The file contains too much text to index")
     parsed.id = re.sub(r"[^a-z0-9-]+", "-", parsed.id.lower()).strip("-")[:60] or sha[:12]
-    return store(db, parsed, filename, sha, uploaded_by, classification="Confidential")
+    parsed.title = parsed.title[:300]
+    existing = db.get(Document, parsed.id)
+    if existing is not None and existing.sha256 != sha and not replace:
+        raise DocumentExists(f"{existing.title} is already in the library under this id")
+    previous = existing.sha256 if existing is not None else None
+    return store(db, parsed, path.name, sha, uploaded_by, classification="Confidential"), previous
 
 
 def corpus_files() -> list[Path]:

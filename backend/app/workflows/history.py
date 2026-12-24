@@ -15,7 +15,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.bank.service import NOW
+from app.clock import DEMO_START as NOW
 from app.models import (
     Approval,
     Customer,
@@ -87,8 +87,7 @@ def _title(db: Session, workflow: str, subject_id: str) -> str:
 
 def start(db: Session, workflow: str, subject_id: str, user: Principal) -> str:
     run = engine.create_run(db, workflow, subject_id, user, _title(db, workflow, subject_id))
-    db.commit()
-    engine.execute(run.id, workflow, subject_id, user)
+    engine.drive(run.id, run.lease_token)
     return run.id
 
 

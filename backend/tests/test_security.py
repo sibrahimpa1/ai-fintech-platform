@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
-from app.models import AuditEvent, Customer
+from app.models import AuditEvent, Customer, PlatformMeta
 from app.security import audit
 from app.security.crypto import decrypt, encrypt
 from app.security.pii import mask_obj, mask_text
@@ -13,7 +13,7 @@ from app.security.pii import mask_obj, mask_text
 
 def _fresh_session(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path}/audit.db")
-    Base.metadata.create_all(engine, tables=[AuditEvent.__table__])
+    Base.metadata.create_all(engine, tables=[AuditEvent.__table__, PlatformMeta.__table__])
     return sessionmaker(bind=engine)()
 
 

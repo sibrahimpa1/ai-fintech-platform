@@ -18,7 +18,7 @@ class Turn(BaseModel):
 
 class CopilotIn(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
-    history: list[Turn] = []
+    history: list[Turn] = Field(default=[], max_length=40)
 
 
 @router.post("")

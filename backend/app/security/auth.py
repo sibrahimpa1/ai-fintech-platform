@@ -141,15 +141,25 @@ def decode_token(token: str) -> Principal:
 
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
 ) -> Principal:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated",
                             headers={"WWW-Authenticate": "Bearer"})
+    invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token",
+                            headers={"WWW-Authenticate": "Bearer"})
     try:
-        return decode_token(creds.credentials)
+        principal = decode_token(creds.credentials)
     except jwt.PyJWTError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token",
-                            headers={"WWW-Authenticate": "Bearer"}) from exc
+        raise invalid from exc
+    if get_settings().auth_provider == "local":
+        # The token proves who signed in; the user table says what they may do now. A disabled
+        # account or a changed role takes effect at once, not when the token expires.
+        user = db.execute(select(User).where(User.email == principal.email)).scalar_one_or_none()
+        if user is None or not user.active or user.role not in ROLES:
+            raise invalid
+        principal = Principal(email=user.email, name=user.name, role=user.role)
+    return principal
 
 
 def require(permission: str):
@@ -161,18 +171,28 @@ def require(permission: str):
     return checker
 
 
+@lru_cache
+def _decoy_hash() -> str:
+    return hash_password(os.urandom(16).hex())
+
+
 def authenticate(db: Session, email: str, password: str) -> User | None:
     user = db.execute(select(User).where(User.email == email.lower().strip())).scalar_one_or_none()
-    if user and user.active and verify_password(password, user.password_hash):
-        return user
-    return None
+    # Always spend the hashing time, so response time does not tell which addresses exist.
+    ok = verify_password(password, user.password_hash if user and user.password_hash else _decoy_hash())
+    return user if user and user.active and ok else None
 
 
 def client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
+    """The address the nearest trusted proxy saw. Everything a client puts in
+    X-Forwarded-For itself ends up further left and is ignored."""
+    peer = request.client.host if request.client else None
+    hops = get_settings().trusted_proxy_hops
+    if hops > 0:
+        chain = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+        if len(chain) >= hops:
+            return chain[-hops][:64]
+    return peer
 
 
 __all__ = ["Principal", "current_user", "require", "issue_token", "authenticate", "get_db"]

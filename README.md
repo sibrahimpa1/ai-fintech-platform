@@ -99,8 +99,13 @@ Plus the **Ops Copilot**: a LangGraph tool-calling agent with read-only tools (`
 - **Segregation of duties**: the person who started a run cannot approve it, and rejecting requires a comment.
 - **Restricted data**: SSNs and account numbers are encrypted at the field level (Fernet). APIs return masked values only, and customer views are audited.
 - **LLM data handling**: SSNs, card and account numbers, emails and phone numbers are masked before any prompt leaves the platform. The audit log records the prompt's SHA-256, the model, latency, token usage and how many values were masked, never the prompt itself.
-- **Tamper-evident audit log**: each event stores the hash of the previous one. `GET /api/audit/verify` recomputes the chain, and tests show that changing or deleting a row is detected.
-- Security headers (CSP, HSTS in production, `no-store` on API responses), login rate limiting, upload size limits.
+- **Tamper-evident audit log**: each event stores the hash of the previous one, and the newest hash is signed with a key the database does not hold. `GET /api/audit/verify` detects edited and deleted rows, a cut-off tail and a recomputed chain.
+- Security headers (CSP, HSTS in production, `no-store` on API responses), failed-login limits per address and per account, request size limits, and an upload cannot replace an existing policy unless asked to.
+
+### 5. Reliability
+- **One case, one decision, one payment.** A unique case key, a compare-and-swap on the decision and idempotent payment, booking and filing steps hold when two people click at once or a step runs twice.
+- **Crash recovery.** A worker holds a lease on the run it is executing. If the process dies, another one continues from the last LangGraph checkpoint. Transient failures are retried a limited number of times; a failed run can be continued from the step that failed.
+- `GET /api/ready` checks the database and the checkpoint store; `GET /api/health` is liveness only.
 
 ## Screenshots
 
@@ -208,7 +213,7 @@ make test
 make eval
 ```
 
-`make test` runs 39 backend tests (RBAC, forged tokens, audit tampering and deletion, PII masking, encryption at rest, citation verification, every workflow path including segregation of duties and resume after approval, explanation additivity, real-time scoring) and the frontend type-check and build. CI also runs the backend tests against **Postgres 16 + pgvector**, runs the RAG quality gate, validates the Terraform and builds the Docker image.
+`make test` runs the backend tests (RBAC, forged tokens, audit tampering, PII masking, encryption at rest, citation verification, every workflow path, concurrent decisions, crash recovery, upload limits) and the frontend type-check and build. CI also runs the backend tests against **Postgres 16 + pgvector**, runs the RAG quality gate, validates the Terraform and builds the Docker image.
 
 ## API overview
 
@@ -252,7 +257,7 @@ backend/
     api/          FastAPI routers
   data/corpus/    7 synthetic financial documents (one rendered to PDF)
   eval/           labeled question set, evaluation and tuning scripts, results
-  tests/          39 tests
+  tests/          backend tests
 frontend/         React dashboard
 infra/            Terraform for AWS (see infra/README.md)
 ```

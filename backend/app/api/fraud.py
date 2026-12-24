@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,12 +31,12 @@ def _alert(a: FraudAlert) -> dict:
 
 
 @router.get("/fraud/alerts")
-def alerts(status: str | None = None, min_score: float = 0.0, limit: int = 100, db: Session = Depends(get_db),
+def alerts(status: str | None = None, min_score: float = 0.0, limit: int = Query(100, ge=1, le=300), db: Session = Depends(get_db),
            user: Principal = Depends(require("fraud:read"))):
     q = select(FraudAlert).where(FraudAlert.score >= min_score).order_by(FraudAlert.created_at.desc())
     if status:
         q = q.where(FraudAlert.status == status)
-    return [_alert(a) for a in db.execute(q.limit(min(limit, 300))).scalars()]
+    return [_alert(a) for a in db.execute(q.limit(limit)).scalars()]
 
 
 @router.get("/fraud/alerts/{alert_id}")
@@ -48,23 +48,26 @@ def alert(alert_id: str, db: Session = Depends(get_db), user: Principal = Depend
 
 
 class TxnIn(BaseModel):
-    account_id: str
+    account_id: str = Field(max_length=14)
     amount: float = Field(gt=0, lt=1_000_000)
     merchant: str = Field(min_length=2, max_length=120)
-    category: str = "shopping"
+    category: str = Field(default="shopping", max_length=40)
     channel: str = Field(default="online", pattern="^(online|card_present|atm)$")
-    country: str = Field(default="US", min_length=2, max_length=2)
+    country: str = Field(default="US", pattern="^[A-Z]{2}$")
     new_device: bool = False
     ts: datetime | None = None
 
 
 @router.post("/transactions", status_code=201)
-def ingest(body: TxnIn, request: Request, db: Session = Depends(get_db),
+def ingest(body: TxnIn, request: Request, idempotency_key: str | None = Header(default=None, max_length=80),
+           db: Session = Depends(get_db),
            user: Principal = Depends(require("workflows:start"))):
     """Ingest a card transaction and score it in real time (the processor webhook in production)."""
     if db.get(Account, body.account_id) is None:
         raise HTTPException(404, "account not found")
-    txn, result, alert_row = service.ingest_transaction(db, body.model_dump())
+    txn, result, alert_row = service.ingest_transaction(db, body.model_dump(), idempotency_key)
+    if (txn.account_id, txn.amount, txn.merchant) != (body.account_id, body.amount, body.merchant):
+        raise HTTPException(422, "this Idempotency-Key was already used for a different transaction")
     audit.record(db, actor=user.email, role=user.role, action="transaction.scored", resource_type="transaction",
                  resource_id=txn.id, ip=client_ip(request),
                  details={"score": result["score"], "alert": alert_row.id if alert_row else None})
@@ -96,7 +99,8 @@ def customer_360(customer_id: str, request: Request, db: Session = Depends(get_d
     loan_ids = {a.id for a in db.execute(select(LoanApplication).where(LoanApplication.customer_id == customer_id)).scalars()}
     alert_list = list(alerts_)
     alert_ids = {a.id for a in alert_list}
-    related = [r for r in db.execute(select(WorkflowRun)).scalars() if r.subject_id in loan_ids | alert_ids]
+    related = db.execute(select(WorkflowRun).where(WorkflowRun.subject_id.in_(loan_ids | alert_ids))
+                         .order_by(WorkflowRun.created_at.desc())).scalars().all()
     return {
         "profile": profile,
         "cashflow": service.cashflow_summary(db, customer_id),

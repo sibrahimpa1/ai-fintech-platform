@@ -20,7 +20,9 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # the demo accounts have a published password: keep it on this machine
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     env_file:
       - path: .env
         required: false

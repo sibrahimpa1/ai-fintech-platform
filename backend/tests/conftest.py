@@ -8,6 +8,7 @@ os.environ.setdefault("DATABASE_URL", f"sqlite:///{_tmp}/test.db")
 os.environ["LLM_PROVIDER"] = "mock"
 os.environ["SEED_DEMO_DATA"] = "true"
 os.environ["APP_ENV"] = "test"
+os.environ["RECOVERY_INTERVAL_SECONDS"] = "3600"  # tests call recover() themselves
 
 from fastapi.testclient import TestClient  # noqa: E402
 

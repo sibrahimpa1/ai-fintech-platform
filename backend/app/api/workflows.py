@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,9 +38,9 @@ def _run(r: WorkflowRun, detail: bool = False) -> dict:
 
 
 @router.get("/workflows")
-def list_runs(workflow: str | None = None, status: str | None = None, limit: int = 100,
+def list_runs(workflow: str | None = None, status: str | None = None, limit: int = Query(100, ge=1, le=500),
               db: Session = Depends(get_db), user: Principal = Depends(require("workflows:read"))):
-    q = select(WorkflowRun).order_by(WorkflowRun.created_at.desc()).limit(min(limit, 500))
+    q = select(WorkflowRun).order_by(WorkflowRun.created_at.desc()).limit(limit)
     if workflow:
         q = q.where(WorkflowRun.workflow == workflow)
     if status:
@@ -82,17 +82,30 @@ class StartIn(BaseModel):
 @router.post("/workflows", status_code=202)
 def start_run(body: StartIn, background: BackgroundTasks, db: Session = Depends(get_db),
               user: Principal = Depends(require("workflows:start"))):
-    if db.execute(select(WorkflowRun).where(WorkflowRun.workflow == body.workflow,
-                                            WorkflowRun.subject_id == body.subject_id)).first():
-        raise HTTPException(409, "this case already has a workflow run")
     try:
         title = _title(db, body.workflow, body.subject_id)
     except AttributeError as exc:
         raise HTTPException(404, "case not found") from exc
-    run = engine.create_run(db, body.workflow, body.subject_id, user, title)
-    db.commit()
-    background.add_task(engine.execute, run.id, body.workflow, body.subject_id, user)
+    try:
+        run = engine.create_run(db, body.workflow, body.subject_id, user, title)
+    except engine.CaseBusy as exc:
+        raise HTTPException(409, "this case already has a workflow run") from exc
+    background.add_task(engine.drive, run.id, run.lease_token)
     return _run(run)
+
+
+@router.post("/workflows/{run_id}/retry", status_code=202)
+def retry_run(run_id: str, background: BackgroundTasks, db: Session = Depends(get_db),
+              user: Principal = Depends(require("workflows:start"))):
+    """Continue a failed run from the step that failed."""
+    if db.get(WorkflowRun, run_id) is None:
+        raise HTTPException(404, "run not found")
+    try:
+        token = engine.retry(db, run_id, user)
+    except engine.ApprovalError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    background.add_task(engine.drive, run_id, token)
+    return _run(db.get(WorkflowRun, run_id, populate_existing=True))
 
 
 @router.get("/approvals")

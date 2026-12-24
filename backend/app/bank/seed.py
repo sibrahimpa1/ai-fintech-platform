@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import logging
 import random
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.bank import generator as gen
-from app.bank.service import NOW
+from app.clock import DEMO_START as NOW
 from app.fraud.features import featurize_stream, vector
 from app.models import (
     Account,
@@ -23,6 +24,7 @@ from app.models import (
     FraudAlert,
     Invoice,
     LoanApplication,
+    PlatformMeta,
     PurchaseOrder,
     SanctionsEntry,
     Transaction,
@@ -227,7 +229,18 @@ def seed_documents(db: Session) -> None:
         set_clock(None)
 
 
+def start_demo_clock(db: Session) -> None:
+    """The demo opens on DEMO_START and ticks in real time from the moment it was seeded."""
+    meta = db.get(PlatformMeta, "demo_clock")
+    if meta is None:
+        meta = PlatformMeta(key="demo_clock", value={"seeded_at": clock.wall().isoformat()})
+        db.add(meta)
+        db.commit()
+    clock.set_offset(NOW - datetime.fromisoformat(meta.value["seeded_at"]))
+
+
 def seed_all(db: Session) -> None:
+    start_demo_clock(db)
     seed_users(db)
     seed_bank(db)
     seed_documents(db)

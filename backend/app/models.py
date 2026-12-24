@@ -10,7 +10,7 @@ Three groups of tables:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import (
     JSON,
@@ -25,19 +25,15 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app import clock
 from app.db import Base, EmbeddingVector
 
 
-_clock: datetime | None = None  # set only while seeding historical demo data
-
-
 def utcnow() -> datetime:
-    return _clock or datetime.now(timezone.utc)
+    return clock.now()
 
 
-def set_clock(value: datetime | None) -> None:
-    global _clock
-    _clock = value
+set_clock = clock.freeze
 
 
 def new_id() -> str:
@@ -45,6 +41,15 @@ def new_id() -> str:
 
 
 # ---------------------------------------------------------------- platform
+
+
+class PlatformMeta(Base):
+    """Small key/value facts about this database (demo clock epoch, audit anchor)."""
+
+    __tablename__ = "platform_meta"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class User(Base):
@@ -126,6 +131,14 @@ class WorkflowRun(Base):
     result: Mapped[dict] = mapped_column(JSON, default=dict)
     provider: Mapped[str] = mapped_column(String(20), default="mock")
     created_by: Mapped[str] = mapped_column(String(200))
+    created_role: Mapped[str | None] = mapped_column(String(20))
+    # "workflow:subject" while this run owns the case, NULL once the case may be started again.
+    # The unique index is what makes "one live run per case" hold under concurrent requests.
+    case_key: Mapped[str | None] = mapped_column(String(90), unique=True)
+    # Worker lease: a run nobody is renewing is picked up again by the recovery loop.
+    lease_token: Mapped[str | None] = mapped_column(String(32))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int | None] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -168,6 +181,7 @@ class Approval(Base):
     requested_by: Mapped[str] = mapped_column(String(200))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_by: Mapped[str | None] = mapped_column(String(200))
+    decided_role: Mapped[str | None] = mapped_column(String(20))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     comment: Mapped[str | None] = mapped_column(Text)
 
@@ -175,7 +189,9 @@ class Approval(Base):
 
 
 class AuditEvent(Base):
-    """Append-only, hash-chained audit log: hash = sha256(prev_hash + canonical event)."""
+    """Append-only, hash-chained audit log: hash = sha256(prev_hash + canonical event).
+
+    `v` is the canonical form that was hashed. Version 1 left out the IP address."""
 
     __tablename__ = "audit_events"
 
@@ -191,6 +207,7 @@ class AuditEvent(Base):
     ip: Mapped[str | None] = mapped_column(String(64))
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
+    v: Mapped[int | None] = mapped_column(Integer, default=2)
 
 
 # ------------------------------------------------------- core banking (synthetic)
@@ -252,6 +269,7 @@ class Transaction(Base):
     nsf: Mapped[bool] = mapped_column(Boolean, default=False)
     is_fraud: Mapped[bool] = mapped_column(Boolean, default=False)  # synthetic ground truth label
     fraud_score: Mapped[float | None] = mapped_column(Float)
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True)
 
 
 class FraudAlert(Base):
@@ -332,7 +350,21 @@ class Payment(Base):
     status: Mapped[str] = mapped_column(String(20))  # scheduled | held | sent
     scheduled_for: Mapped[str] = mapped_column(String(10))
     reference: Mapped[str] = mapped_column(String(40))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RegulatoryFiling(Base):
+    """A SAR submitted to the (simulated) e-filing gateway. One per workflow run."""
+
+    __tablename__ = "regulatory_filings"
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(12), unique=True)
+    kind: Mapped[str] = mapped_column(String(20), default="sar")
+    subjects: Mapped[list] = mapped_column(JSON, default=list)
+    narrative_sha256: Mapped[str] = mapped_column(String(64))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class SanctionsEntry(Base):

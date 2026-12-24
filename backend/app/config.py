@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     cognito_app_client_id: str | None = None
     aws_region: str = "us-east-1"
 
+    # Reverse proxies in front of the API that append to X-Forwarded-For (1 behind an ALB).
+    # 0 means the header is client input and is ignored.
+    trusted_proxy_hops: int = 0
+
     # Field-level encryption for Restricted data (SSNs, account numbers)
     field_encryption_key: str | None = None
 
@@ -58,6 +62,14 @@ class Settings(BaseSettings):
     invoice_approval_limit: float = 10_000
     fraud_block_score: float = 0.80
     sanctions_match_threshold: float = 0.85
+
+    # A worker renews its lease while it runs; a run whose lease lapsed is resumed elsewhere.
+    lease_seconds: int = 45
+    recovery_interval_seconds: float = 5
+    max_run_attempts: int = 3
+
+    max_body_bytes: int = 256 * 1024
+    max_upload_bytes: int = 10 * 1024 * 1024
 
     seed_demo_data: bool = True
     data_dir: Path = DATA_DIR

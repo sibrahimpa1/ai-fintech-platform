@@ -10,13 +10,16 @@ decrypted where a step genuinely needs them, and never leave this module.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import math
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.config import get_settings
 from app.fraud.features import History, compute, update, vector
 from app.models import (
@@ -27,13 +30,20 @@ from app.models import (
     LoanApplication,
     Payment,
     PurchaseOrder,
+    RegulatoryFiling,
     SanctionsEntry,
     Transaction,
     Vendor,
     new_id,
 )
 
-NOW = datetime(2026, 11, 5, 9, 0, tzinfo=timezone.utc)  # the demo's fixed "today"
+
+class NotFound(KeyError):
+    """A record the caller asked for does not exist (the API answers 404)."""
+
+    def __str__(self) -> str:
+        return self.args[0] if self.args else "not found"
+
 
 PRICING_TIERS = [  # (min score, tier, APR used for the payment estimate) - Consumer Credit Policy
     (760, "A", 0.0899),
@@ -42,12 +52,7 @@ PRICING_TIERS = [  # (min score, tier, APR used for the payment estimate) - Cons
 ]
 
 
-def now() -> datetime:
-    return NOW
-
-
-def _aware(ts: datetime) -> datetime:
-    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+_aware = clock.aware
 
 
 # ---------------------------------------------------------------- customers & accounts
@@ -55,7 +60,7 @@ def _aware(ts: datetime) -> datetime:
 def customer_profile(db: Session, customer_id: str) -> dict:
     c = db.get(Customer, customer_id)
     if c is None:
-        raise KeyError(f"customer {customer_id} not found")
+        raise NotFound(f"customer {customer_id} not found")
     accounts = db.execute(select(Account).where(Account.customer_id == customer_id)).scalars().all()
     return {
         "id": c.id,
@@ -76,7 +81,7 @@ def customer_profile(db: Session, customer_id: str) -> dict:
 
 
 def transactions(db: Session, customer_id: str, days: int = 90, limit: int | None = None) -> list[Transaction]:
-    since = NOW - timedelta(days=days)
+    since = clock.now() - timedelta(days=days)
     q = (select(Transaction).where(Transaction.customer_id == customer_id, Transaction.ts >= since)
          .order_by(Transaction.ts.desc()))
     if limit:
@@ -122,17 +127,23 @@ def credit_bureau_pull(db: Session, customer_id: str) -> dict:
     """Soft pull from the (simulated) credit bureau."""
     c = db.get(Customer, customer_id)
     return {"bureau": "Simulated Bureau", "score": c.credit_score, "monthly_debt_obligations": c.monthly_debt,
-            "pulled_at": NOW.isoformat()}
+            "pulled_at": clock.now().isoformat()}
 
 
 def book_loan(db: Session, application: LoanApplication, apr: float) -> dict:
-    acct = Account(id=f"L-{new_id()[:8].upper()}", customer_id=application.customer_id, kind="loan",
-                   number_encrypted="", number_last4=f"{abs(hash(application.id)) % 10000:04d}",
-                   balance=-application.amount, opened_at=NOW.date().isoformat())
+    """Open the loan account. Safe to repeat: the account id comes from the application, so a
+    step that is re-run after a crash finds the loan it already booked."""
     from app.security.crypto import encrypt
 
-    acct.number_encrypted = encrypt(f"88{abs(hash(application.id)) % 10**10:010d}")
-    db.add(acct)
+    account_id = f"L-{application.id.removeprefix('LA-')}"
+    acct = db.get(Account, account_id)
+    if acct is None:
+        digits = int(hashlib.sha256(f"loan:{application.id}".encode()).hexdigest(), 16) % 10**10
+        number = f"88{digits:010d}"
+        acct = Account(id=account_id, customer_id=application.customer_id, kind="loan",
+                       number_encrypted=encrypt(number), number_last4=number[-4:],
+                       balance=-application.amount, opened_at=clock.now().date().isoformat())
+        db.add(acct)
     application.status = "approved"
     db.flush()
     return {"loan_account": acct.id, "amount": application.amount, "apr": apr,
@@ -162,20 +173,33 @@ def score_transaction(db: Session, txn: Transaction) -> dict:
     return {"score": explanation["score"], "features": feats, **explanation}
 
 
-def ingest_transaction(db: Session, data: dict) -> tuple[Transaction, dict, FraudAlert | None]:
-    """Ingest one card transaction, score it in real time, raise an alert if needed."""
+def ingest_transaction(db: Session, data: dict,
+                       idempotency_key: str | None = None) -> tuple[Transaction, dict, FraudAlert | None]:
+    """Ingest one card transaction, score it in real time, raise an alert if needed.
+
+    Card processors redeliver webhooks: the same idempotency key returns the transaction and
+    alert that already exist instead of counting the purchase twice."""
+    if idempotency_key:
+        seen = db.execute(select(Transaction).where(Transaction.idempotency_key == idempotency_key)).scalar_one_or_none()
+        if seen is not None:
+            alert = db.execute(select(FraudAlert).where(FraudAlert.transaction_id == seen.id)).scalar_one_or_none()
+            return seen, score_transaction(db, seen), alert
     acct = db.get(Account, data["account_id"])
     if acct is None:
-        raise KeyError("account not found")
+        raise NotFound("account not found")
     txn = Transaction(
         id=f"T{new_id()[:11].upper()}", account_id=acct.id, customer_id=acct.customer_id,
-        ts=data.get("ts") or NOW, amount=float(data["amount"]), direction="debit",
+        ts=_aware(data.get("ts") or clock.now()), amount=float(data["amount"]), direction="debit",
         merchant=data["merchant"], category=data.get("category", "shopping"),
         channel=data.get("channel", "online"), country=data.get("country", "US"),
-        new_device=bool(data.get("new_device", False)),
+        new_device=bool(data.get("new_device", False)), idempotency_key=idempotency_key,
     )
     db.add(txn)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # the same delivery arrived twice at the same moment
+        db.rollback()
+        return ingest_transaction(db, data, idempotency_key)
     result = score_transaction(db, txn)
     txn.fraud_score = result["score"]
     alert = None
@@ -236,19 +260,20 @@ def three_way_match(db: Session, invoice: Invoice) -> dict:
     }
 
 
+def normalize_invoice_number(number: str) -> str:
+    """Policy section 6: compare without spaces, dashes and leading zeros."""
+    parts = re.split(r"[^A-Z0-9]+", number.upper())
+    return "".join(p.lstrip("0") for p in parts)
+
+
 def duplicate_check(db: Session, invoice: Invoice) -> dict:
-    same_number = db.execute(
-        select(Invoice).where(Invoice.vendor_id == invoice.vendor_id, Invoice.invoice_number == invoice.invoice_number,
-                              Invoice.id != invoice.id)
-    ).scalars().all()
+    others = db.execute(select(Invoice).where(Invoice.vendor_id == invoice.vendor_id,
+                                              Invoice.id != invoice.id)).scalars().all()
+    number = normalize_invoice_number(invoice.invoice_number)
     inv_date = datetime.fromisoformat(invoice.invoice_date)
-    same_amount = [
-        i for i in db.execute(
-            select(Invoice).where(Invoice.vendor_id == invoice.vendor_id, Invoice.id != invoice.id,
-                                  func.abs(Invoice.amount - invoice.amount) < 0.01)
-        ).scalars()
-        if abs((datetime.fromisoformat(i.invoice_date) - inv_date).days) <= 7
-    ]
+    same_number = [i for i in others if normalize_invoice_number(i.invoice_number) == number]
+    same_amount = [i for i in others if abs(i.amount - invoice.amount) < 0.01
+                   and abs((datetime.fromisoformat(i.invoice_date) - inv_date).days) <= 7]
     dupes = {i.id: i for i in same_number + same_amount}
     return {"duplicate": bool(dupes),
             "matches": [{"id": i.id, "invoice_number": i.invoice_number, "amount": i.amount, "status": i.status}
@@ -257,21 +282,25 @@ def duplicate_check(db: Session, invoice: Invoice) -> dict:
 
 def bank_change_check(vendor: Vendor) -> dict:
     changed = vendor.bank_account_changed_at
-    recent = bool(changed) and (NOW.date() - datetime.fromisoformat(changed).date()).days <= 30
+    recent = bool(changed) and (clock.now().date() - datetime.fromisoformat(changed).date()).days <= 30
     return {"bank_account_last4": vendor.bank_account_last4, "changed_at": changed, "changed_recently": recent,
             "callback_verified": vendor.callback_verified}
 
 
 def schedule_payment(db: Session, invoice: Invoice, hold_24h: bool) -> dict:
-    when = (NOW + timedelta(days=1 if hold_24h else 0)).date().isoformat()
-    payment = Payment(invoice_id=invoice.id, vendor_id=invoice.vendor_id, amount=invoice.amount,
-                      status="held" if hold_24h else "scheduled", scheduled_for=when,
-                      reference=f"ACH-{new_id()[:8].upper()}")
-    db.add(payment)
+    """Release one payment per invoice, however often this is called."""
+    key = f"invoice:{invoice.id}"
+    payment = db.execute(select(Payment).where(Payment.idempotency_key == key)).scalar_one_or_none()
+    if payment is None:
+        when = (clock.now() + timedelta(days=1 if hold_24h else 0)).date().isoformat()
+        payment = Payment(invoice_id=invoice.id, vendor_id=invoice.vendor_id, amount=invoice.amount,
+                          status="held" if hold_24h else "scheduled", scheduled_for=when,
+                          reference=f"ACH-{new_id()[:8].upper()}", idempotency_key=key)
+        db.add(payment)
     invoice.status = "scheduled"
     db.flush()
     return {"payment_id": payment.id, "reference": payment.reference, "amount": payment.amount,
-            "status": payment.status, "scheduled_for": when}
+            "status": payment.status, "scheduled_for": payment.scheduled_for}
 
 
 # ---------------------------------------------------------------- AML
@@ -293,10 +322,17 @@ def aml_patterns(db: Session, customer_id: str) -> dict:
     }
 
 
-def file_sar(db: Session, customer_id: str, narrative: str) -> dict:
-    """Submit the SAR to the (simulated) FinCEN-style e-filing gateway."""
-    return {"filing_id": f"SAR-2026-{new_id()[:6].upper()}", "status": "submitted", "customer_id": customer_id,
-            "narrative_chars": len(narrative), "submitted_at": NOW.isoformat()}
+def file_sar(db: Session, run_id: str, subjects: list[str], narrative: str) -> dict:
+    """Submit the SAR to the (simulated) FinCEN-style e-filing gateway, once per run."""
+    filing = db.execute(select(RegulatoryFiling).where(RegulatoryFiling.run_id == run_id)).scalar_one_or_none()
+    if filing is None:
+        now = clock.now()
+        filing = RegulatoryFiling(id=f"SAR-{now.year}-{new_id()[:6].upper()}", run_id=run_id, subjects=subjects,
+                                  narrative_sha256=hashlib.sha256(narrative.encode()).hexdigest(), submitted_at=now)
+        db.add(filing)
+        db.flush()
+    return {"filing_id": filing.id, "status": "submitted", "customer_id": subjects[0], "subjects": filing.subjects,
+            "narrative_sha256": filing.narrative_sha256, "submitted_at": clock.aware(filing.submitted_at).isoformat()}
 
 
 def money(x: float) -> str:

@@ -36,7 +36,7 @@ def fetch_application(state: State) -> dict:
     with step(state, "fetch_application", "Load application and customer (core banking API)", "tool") as s:
         app = s.db.get(LoanApplication, state["subject_id"])
         if app is None:
-            raise KeyError(f"application {state['subject_id']} not found")
+            raise service.NotFound(f"application {state['subject_id']} not found")
         profile = service.customer_profile(s.db, app.customer_id)
         data = {"application": {"id": app.id, "amount": app.amount, "term_months": app.term_months,
                                 "purpose": app.purpose, "submitted_at": app.submitted_at},

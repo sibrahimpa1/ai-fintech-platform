@@ -42,7 +42,7 @@ def load_invoice(state: State) -> dict:
     with step(state, "load_invoice", "Load invoice, vendor and PO (ERP API)", "tool") as s:
         inv = s.db.get(Invoice, state["subject_id"])
         if inv is None:
-            raise KeyError(f"invoice {state['subject_id']} not found")
+            raise service.NotFound(f"invoice {state['subject_id']} not found")
         vendor = s.db.get(Vendor, inv.vendor_id)
         data = {"invoice": {"id": inv.id, "number": inv.invoice_number, "amount": inv.amount,
                             "invoice_date": inv.invoice_date, "due_date": inv.due_date, "po_id": inv.po_id,

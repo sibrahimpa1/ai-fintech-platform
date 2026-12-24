@@ -39,7 +39,7 @@ def load_alert(state: State) -> dict:
     with step(state, "load_alert", "Load alert and model explanation", "tool") as s:
         alert = s.db.get(FraudAlert, state["subject_id"])
         if alert is None:
-            raise KeyError(f"alert {state['subject_id']} not found")
+            raise service.NotFound(f"alert {state['subject_id']} not found")
         txn = s.db.get(Transaction, alert.transaction_id)
         reasons = [describe(c) for c in alert.contributions if c["feature"] in FEATURE_LABELS]
         data = {"alert": {"id": alert.id, "score": alert.score, "contributions": alert.contributions,
@@ -161,7 +161,7 @@ def close_out(state: State) -> dict:
             alert.status = "closed"
             outcome, status, summary = "closed", "completed", "Closed as not suspicious after automated review"
         elif decision["decision"] == "approved":
-            filing = service.file_sar(s.db, ctx["customer"]["id"], ctx["narrative"]["narrative"])
+            filing = service.file_sar(s.db, state["run_id"], [ctx["customer"]["id"]], ctx["narrative"]["narrative"])
             alert.status = "sar_filed"
             outcome, status = "sar_filed", "completed"
             summary = f"SAR {filing['filing_id']} filed, approved by {decision['by']}"

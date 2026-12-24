@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.bank.service import NOW
+from app import clock
 from app.db import get_db
 from app.models import Approval, AnswerRecord, AuditEvent, FraudAlert, WorkflowRun
 from app.security.auth import Principal, require
@@ -21,10 +21,7 @@ router = APIRouter(prefix="/api/metrics", tags=["metrics"])
 EVAL_RESULTS = Path(__file__).resolve().parents[2] / "eval" / "results.json"
 
 
-def _aware(ts):
-    from datetime import timezone
-
-    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+_aware = clock.aware
 
 
 def _fraud_pr_auc() -> float | None:
@@ -37,7 +34,7 @@ def _fraud_pr_auc() -> float | None:
 
 
 def overview_numbers(db: Session) -> dict:
-    since = NOW - timedelta(days=30)
+    since = clock.now() - timedelta(days=30)
     runs = [r for r in db.execute(select(WorkflowRun)).scalars() if _aware(r.created_at) >= since]
     done = [r for r in runs if r.status in ("completed", "rejected")]
     approvals = db.execute(select(Approval)).scalars().all()
