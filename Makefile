@@ -16,9 +16,9 @@ api:
 web:
 	cd frontend && npm run dev
 
-test:  ## Backend tests + frontend type-check and build
+test:  ## Backend and frontend tests, frontend type-check and build
 	cd backend && uv run pytest -q
-	cd frontend && npm run build
+	cd frontend && npm test && npm run build
 
 eval:  ## RAG evaluation on the held-out test split (writes backend/eval/results.md)
 	cd backend && uv run python -m eval.run_eval

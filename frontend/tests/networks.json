@@ -1,0 +1,459 @@
+[
+ {
+  "id": "NET-1201",
+  "members": [
+   {
+    "id": "C-1201",
+    "name": "Indra Zielinski"
+   },
+   {
+    "id": "C-1202",
+    "name": "Oakley Okafor"
+   },
+   {
+    "id": "C-1203",
+    "name": "Casey Petrakis"
+   },
+   {
+    "id": "C-1204",
+    "name": "Dana Draycott"
+   },
+   {
+    "id": "C-1205",
+    "name": "Xander Iwasaki"
+   },
+   {
+    "id": "C-1206",
+    "name": "Uma Varga"
+   }
+  ],
+  "links": [
+   {
+    "a": "C-1201",
+    "b": "C-1202",
+    "kind": "device",
+    "ref": "device:D-101",
+    "label": "Pixel 9, Android 16"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1203",
+    "kind": "device",
+    "ref": "device:D-101",
+    "label": "Pixel 9, Android 16"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1204",
+    "kind": "device",
+    "ref": "device:D-101",
+    "label": "Pixel 9, Android 16"
+   },
+   {
+    "a": "C-1202",
+    "b": "C-1203",
+    "kind": "device",
+    "ref": "device:D-101",
+    "label": "Pixel 9, Android 16"
+   },
+   {
+    "a": "C-1202",
+    "b": "C-1204",
+    "kind": "device",
+    "ref": "device:D-101",
+    "label": "Pixel 9, Android 16"
+   },
+   {
+    "a": "C-1203",
+    "b": "C-1204",
+    "kind": "device",
+    "ref": "device:D-101",
+    "label": "Pixel 9, Android 16"
+   },
+   {
+    "a": "C-1204",
+    "b": "C-1205",
+    "kind": "device",
+    "ref": "device:D-102",
+    "label": "Windows PC, Firefox"
+   },
+   {
+    "a": "C-1204",
+    "b": "C-1206",
+    "kind": "device",
+    "ref": "device:D-102",
+    "label": "Windows PC, Firefox"
+   },
+   {
+    "a": "C-1205",
+    "b": "C-1206",
+    "kind": "device",
+    "ref": "device:D-102",
+    "label": "Windows PC, Firefox"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1206",
+    "kind": "transfer",
+    "ref": "transfer:C-1201:C-1206",
+    "label": "2 transfers"
+   },
+   {
+    "a": "C-1204",
+    "b": "C-1206",
+    "kind": "transfer",
+    "ref": "transfer:C-1204:C-1206",
+    "label": "1 transfers"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1204",
+    "kind": "transfer",
+    "ref": "transfer:C-1201:C-1204",
+    "label": "2 transfers"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1202",
+    "kind": "transfer",
+    "ref": "transfer:C-1201:C-1202",
+    "label": "1 transfers"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1203",
+    "kind": "transfer",
+    "ref": "transfer:C-1201:C-1203",
+    "label": "1 transfers"
+   },
+   {
+    "a": "C-1201",
+    "b": "C-1205",
+    "kind": "transfer",
+    "ref": "transfer:C-1201:C-1205",
+    "label": "1 transfers"
+   }
+  ],
+  "transfers": [
+   {
+    "id": "TR-0001",
+    "ts": "2026-10-16T10:00:00+00:00",
+    "from": "C-1201",
+    "to": "C-1206",
+    "amount": 4800.0
+   },
+   {
+    "id": "TR-0002",
+    "ts": "2026-10-17T13:00:00+00:00",
+    "from": "C-1206",
+    "to": "C-1204",
+    "amount": 4560.0
+   },
+   {
+    "id": "TR-0003",
+    "ts": "2026-10-18T09:00:00+00:00",
+    "from": "C-1204",
+    "to": "C-1201",
+    "amount": 4310.0
+   },
+   {
+    "id": "TR-0004",
+    "ts": "2026-10-29T11:00:00+00:00",
+    "from": "C-1202",
+    "to": "C-1201",
+    "amount": 2450.0
+   },
+   {
+    "id": "TR-0005",
+    "ts": "2026-10-29T15:00:00+00:00",
+    "from": "C-1203",
+    "to": "C-1201",
+    "amount": 2900.0
+   },
+   {
+    "id": "TR-0006",
+    "ts": "2026-10-30T09:00:00+00:00",
+    "from": "C-1204",
+    "to": "C-1201",
+    "amount": 2650.0
+   },
+   {
+    "id": "TR-0007",
+    "ts": "2026-10-30T16:00:00+00:00",
+    "from": "C-1205",
+    "to": "C-1201",
+    "amount": 2780.0
+   },
+   {
+    "id": "TR-0008",
+    "ts": "2026-10-31T08:00:00+00:00",
+    "from": "C-1201",
+    "to": "C-1206",
+    "amount": 9950.0
+   }
+  ],
+  "vendors": [
+   {
+    "id": "V-203",
+    "name": "Meridian Facilities Group",
+    "customer_id": "C-1201",
+    "account_id": "A-1201-CH"
+   }
+  ]
+ },
+ {
+  "id": "NET-1241",
+  "members": [
+   {
+    "id": "C-1241",
+    "name": "Jordan Varga"
+   },
+   {
+    "id": "C-1242",
+    "name": "Sage Underhill"
+   },
+   {
+    "id": "C-1243",
+    "name": "Kai Nakamura"
+   },
+   {
+    "id": "C-1244",
+    "name": "Tomas Hollis"
+   },
+   {
+    "id": "C-1310",
+    "name": "Sage Northcott"
+   }
+  ],
+  "links": [
+   {
+    "a": "C-1241",
+    "b": "C-1242",
+    "kind": "device",
+    "ref": "device:D-103",
+    "label": "iPad, Safari"
+   },
+   {
+    "a": "C-1241",
+    "b": "C-1243",
+    "kind": "device",
+    "ref": "device:D-103",
+    "label": "iPad, Safari"
+   },
+   {
+    "a": "C-1241",
+    "b": "C-1244",
+    "kind": "device",
+    "ref": "device:D-103",
+    "label": "iPad, Safari"
+   },
+   {
+    "a": "C-1242",
+    "b": "C-1243",
+    "kind": "device",
+    "ref": "device:D-103",
+    "label": "iPad, Safari"
+   },
+   {
+    "a": "C-1242",
+    "b": "C-1244",
+    "kind": "device",
+    "ref": "device:D-103",
+    "label": "iPad, Safari"
+   },
+   {
+    "a": "C-1243",
+    "b": "C-1244",
+    "kind": "device",
+    "ref": "device:D-103",
+    "label": "iPad, Safari"
+   },
+   {
+    "a": "C-1241",
+    "b": "C-1242",
+    "kind": "address",
+    "ref": "address:a44b5e03c665",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1241",
+    "b": "C-1243",
+    "kind": "address",
+    "ref": "address:a44b5e03c665",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1241",
+    "b": "C-1244",
+    "kind": "address",
+    "ref": "address:a44b5e03c665",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1242",
+    "b": "C-1243",
+    "kind": "address",
+    "ref": "address:a44b5e03c665",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1242",
+    "b": "C-1244",
+    "kind": "address",
+    "ref": "address:a44b5e03c665",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1243",
+    "b": "C-1244",
+    "kind": "address",
+    "ref": "address:a44b5e03c665",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1241",
+    "b": "C-1244",
+    "kind": "transfer",
+    "ref": "transfer:C-1241:C-1244",
+    "label": "1 transfers"
+   },
+   {
+    "a": "C-1242",
+    "b": "C-1244",
+    "kind": "transfer",
+    "ref": "transfer:C-1242:C-1244",
+    "label": "1 transfers"
+   },
+   {
+    "a": "C-1243",
+    "b": "C-1244",
+    "kind": "transfer",
+    "ref": "transfer:C-1243:C-1244",
+    "label": "1 transfers"
+   },
+   {
+    "a": "C-1244",
+    "b": "C-1310",
+    "kind": "transfer",
+    "ref": "transfer:C-1244:C-1310",
+    "label": "1 transfers"
+   }
+  ],
+  "transfers": [
+   {
+    "id": "TR-0009",
+    "ts": "2026-10-31T18:00:00+00:00",
+    "from": "C-1241",
+    "to": "C-1244",
+    "amount": 940.0
+   },
+   {
+    "id": "TR-0010",
+    "ts": "2026-10-31T19:00:00+00:00",
+    "from": "C-1242",
+    "to": "C-1244",
+    "amount": 940.0
+   },
+   {
+    "id": "TR-0011",
+    "ts": "2026-11-01T08:00:00+00:00",
+    "from": "C-1243",
+    "to": "C-1244",
+    "amount": 940.0
+   },
+   {
+    "id": "TR-0012",
+    "ts": "2026-11-01T12:00:00+00:00",
+    "from": "C-1244",
+    "to": "C-1310",
+    "amount": 3760.0
+   }
+  ],
+  "vendors": []
+ },
+ {
+  "id": "NET-1231",
+  "members": [
+   {
+    "id": "C-1231",
+    "name": "Bodhi Kettering"
+   },
+   {
+    "id": "C-1232",
+    "name": "Farah Wexler"
+   },
+   {
+    "id": "C-1233",
+    "name": "Priya Galloway"
+   }
+  ],
+  "links": [
+   {
+    "a": "C-1231",
+    "b": "C-1232",
+    "kind": "device",
+    "ref": "device:D-104",
+    "label": "MacBook, Safari"
+   },
+   {
+    "a": "C-1231",
+    "b": "C-1233",
+    "kind": "device",
+    "ref": "device:D-104",
+    "label": "MacBook, Safari"
+   },
+   {
+    "a": "C-1232",
+    "b": "C-1233",
+    "kind": "device",
+    "ref": "device:D-104",
+    "label": "MacBook, Safari"
+   },
+   {
+    "a": "C-1231",
+    "b": "C-1232",
+    "kind": "address",
+    "ref": "address:dd9c4c7a135d",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1231",
+    "b": "C-1233",
+    "kind": "address",
+    "ref": "address:dd9c4c7a135d",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1232",
+    "b": "C-1233",
+    "kind": "address",
+    "ref": "address:dd9c4c7a135d",
+    "label": "Same address"
+   },
+   {
+    "a": "C-1231",
+    "b": "C-1233",
+    "kind": "transfer",
+    "ref": "transfer:C-1231:C-1233",
+    "label": "2 transfers"
+   }
+  ],
+  "transfers": [
+   {
+    "id": "TR-0013",
+    "ts": "2026-10-24T20:00:00+00:00",
+    "from": "C-1231",
+    "to": "C-1233",
+    "amount": 350.0
+   },
+   {
+    "id": "TR-0014",
+    "ts": "2026-11-02T20:00:00+00:00",
+    "from": "C-1231",
+    "to": "C-1233",
+    "amount": 350.0
+   }
+  ],
+  "vendors": []
+ }
+]

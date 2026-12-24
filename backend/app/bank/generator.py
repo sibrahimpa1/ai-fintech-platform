@@ -74,7 +74,7 @@ class CustomerProfile:
     employment_months: int
     employer: str
     customer_since: str
-    spend_scale: float
+    spend_scale: float  # 1 is an average spender for the income
     active_hours: tuple[int, int]
     traveler: bool
     txn_per_day: float
@@ -139,6 +139,22 @@ def make_customers(n: int, seed: int, id_offset: int = 1001) -> list[CustomerPro
     return customers
 
 
+def _monthly_card_spend(c: CustomerProfile) -> float:
+    """What `generate_activity` would spend in an average month at scale 1."""
+    lo, hi = c.active_hours
+    awake = (hi - lo) / 24
+    per_month = c.txn_per_day * 30 * (awake + (1 - awake) * 0.15)
+    typical = sum(w * CATEGORIES[cat][1] for cat, w in LEGIT_WEIGHTS.items()) / sum(LEGIT_WEIGHTS.values())
+    return per_month * typical * math.exp(0.55**2 / 2) * (1 + 0.012 * 7)  # lognormal mean, big-ticket purchases
+
+
+def spending_scale(c: CustomerProfile) -> float:
+    """People spend part of what is left after debt payments: thrifty ones a third, others over two thirds."""
+    left = c.annual_income / 12 - c.monthly_debt
+    share = min(0.7, max(0.3, 0.5 * c.spend_scale))
+    return share * left / _monthly_card_spend(c)
+
+
 def _amount(rng: random.Random, typical: float, scale: float) -> float:
     return round(max(1.5, rng.lognormvariate(math.log(typical * scale), 0.55)), 2)
 
@@ -167,6 +183,7 @@ def generate_activity(
 
     for c in customers:
         t = start
+        scale = spending_scale(c)
         # Payroll credits twice a month.
         day = start
         while day < end:
@@ -187,7 +204,7 @@ def generate_activity(
             if cat in ("utilities", "entertainment"):
                 channel = "online"
             abroad = c.traveler and rng.random() < 0.08
-            amount = _amount(rng, typical, c.spend_scale)
+            amount = _amount(rng, typical, scale)
             if rng.random() < 0.012:  # occasional legit big-ticket purchase, often online at night
                 amount = round(amount * rng.uniform(4, 12), 2)
                 if rng.random() < 0.3:
@@ -212,7 +229,7 @@ def generate_activity(
             for k in range(rng.choice([1, 1, 2, 3, 4])):
                 cat = rng.choices(fraud_cats, fraud_w)[0]
                 merchants, typical, _ = CATEGORIES[cat]
-                amount = round(_amount(rng, typical, c.spend_scale if quiet else 1.0)
+                amount = round(_amount(rng, typical, scale if quiet else 1.0)
                                * rng.uniform(0.8, 1.6 if quiet else 3.5), 2)
                 channel = "atm" if cat == "cash" else rng.choices(["online", "card_present"], [0.8, 0.2])[0]
                 out.append(Txn(tid(), c.id, "card", et + timedelta(minutes=k * rng.uniform(2, 25)), amount, "debit",

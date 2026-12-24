@@ -83,9 +83,9 @@ Held-out data; CI fails if document answers fall below their thresholds.
 
 | Fraud model | Model | Hand-written rules |
 | --- | ---: | ---: |
-| PR-AUC | 0.730 | 0.297 |
-| Precision at the review threshold | 78% | 58% |
-| Recall at the review threshold | 68% | 30% |
+| PR-AUC | 0.760 | 0.340 |
+| Precision at the review threshold | 83% | 74% |
+| Recall at the review threshold | 66% | 27% |
 
 | Document answers, offline models | |
 | --- | ---: |

@@ -55,3 +55,24 @@ def test_copilot_uses_tools(client, tokens):
 def test_metrics_overview(client, tokens):
     k = client.get("/api/metrics/overview", headers=tokens["analyst"]).json()["kpis"]
     assert k["runs_30d"] > 50 and 0 < k["automation_rate"] < 1
+
+
+def test_seeded_customers_live_within_their_income(client, tokens):
+    """Ordinary spending fits the income. Overspending by a little is allowed for a few."""
+    from sqlalchemy import func, select
+
+    from app.db import SessionLocal
+    from app.models import Customer, LoanApplication, Transaction
+
+    with SessionLocal() as db:
+        spend = dict(db.execute(select(Transaction.customer_id, func.sum(Transaction.amount) / 3).where(
+            Transaction.direction == "debit", Transaction.is_fraud.is_(False), Transaction.id.like("T26%"),
+        ).group_by(Transaction.customer_id)).all())
+        left = {c.id: (c.annual_income / 12 - c.monthly_debt - spend.get(c.id, 0)) / (c.annual_income / 12)
+                for c in db.execute(select(Customer)).scalars()}
+        applicants = set(db.execute(select(LoanApplication.customer_id)).scalars())
+    assert sum(v < 0 for v in left.values()) <= len(left) * 0.03
+    assert min(left.values()) > -0.15
+    assert min(left[c] for c in applicants) > 0
+    # The fraud patterns are still far outside ordinary spending.
+    assert client.get("/api/networks", headers=tokens["analyst"]).json()["networks"][0]["score"] == 100

@@ -1,5 +1,9 @@
 """Ring detection on planted networks, and the case that follows from one."""
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 
 from app import networks
@@ -17,6 +21,18 @@ RING = {f"C-{n}" for n in range(1201, 1207)}
 
 def _by_member(found, customer):
     return next((n for n in found if customer in {m["id"] for m in n["members"]}), None)
+
+
+def test_layout_fixture_matches_the_seed(client, tokens):
+    """The frontend checks label placement on these networks. UPDATE_FIXTURES=1 rewrites the file."""
+    found = client.get("/api/networks", headers=tokens["analyst"]).json()["networks"]
+    drawn = [{"id": n["id"], "members": [{"id": m["id"], "name": m["name"]} for m in n["members"]],
+              "links": [{k: link[k] for k in ("a", "b", "kind", "ref", "label")} for link in n["links"]],
+              "transfers": n["transfers"], "vendors": n["vendors"]} for n in found]
+    path = Path(__file__).parents[2] / "frontend/tests/networks.json"
+    if os.environ.get("UPDATE_FIXTURES"):
+        path.write_text(json.dumps(drawn, indent=1) + "\n")
+    assert json.loads(path.read_text()) == drawn
 
 
 def test_planted_ring_scores_highest_and_look_alikes_do_not(db):
