@@ -97,7 +97,6 @@ export default function Graph({ network, height = 400, selected, onSelect }: {
             return (
               <g key={`${f.from}>${f.to}`} className={on ? "text-bad" : "text-ink"}>
                 <path d={`M${a.x + ux * 14} ${a.y + uy * 14}Q${mx} ${my} ${b.x - ux * 16} ${b.y - uy * 16}`} fill="none" stroke="currentColor" strokeWidth={1 + (3 * f.amount) / max} markerEnd={`url(#arrow-${on ? "bad" : "ink"})`} />
-                <text x={mx} y={my + 4} textAnchor="middle" fontSize="13" fill="currentColor" stroke="var(--color-sheet)" strokeWidth="4" paintOrder="stroke">{usd(f.amount)}</text>
               </g>
             );
           })}
@@ -116,6 +115,12 @@ export default function Graph({ network, height = 400, selected, onSelect }: {
                 <text y="28" textAnchor="middle" fontSize="13" fontWeight={n.kind === "customer" ? 500 : 400} fill={n.kind === "customer" ? "var(--color-ink)" : "var(--color-mute)"} stroke="var(--color-sheet)" strokeWidth="4" paintOrder="stroke">{n.label}</text>
               </g>
             );
+          })}
+          {flows.map((f) => {
+            const a = at.get(f.from), b = at.get(f.to);
+            if (!a || !b) return null;
+            const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            return <text key={`${f.from}>${f.to}`} x={(a.x + b.x) / 2 - ((b.y - a.y) / d) * 14} y={(a.y + b.y) / 2 + ((b.x - a.x) / d) * 14 + 4} textAnchor="middle" fontSize="13" className="pointer-events-none" fill={`var(--color-${hot.has(`${f.from}>${f.to}`) ? "bad" : "ink"})`} stroke="var(--color-sheet)" strokeWidth="4" paintOrder="stroke">{usd(f.amount)}</text>;
           })}
         </svg>
       </div>

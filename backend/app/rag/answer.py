@@ -222,7 +222,7 @@ def answer_question(
     else:
         passages = "\n\n".join(
             f'<passage n="{n}" document="{h.document_title}" section="{h.section}"'
-            f'{f" page=\"{h.page}\"" if h.page else ""}>\n{h.text}\n</passage>'
+            + (f' page="{h.page}"' if h.page else "") + f">\n{h.text}\n</passage>"
             for n, h in enumerate(hits, start=1)
         )
         try:

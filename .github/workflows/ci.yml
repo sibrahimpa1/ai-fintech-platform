@@ -14,8 +14,12 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend tests (SQLite) + RAG quality gate
+    name: Backend tests (SQLite) + RAG quality gate, Python ${{ matrix.python }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
     timeout-minutes: 20
     defaults:
       run:
@@ -29,7 +33,7 @@ jobs:
         with:
           path: backend/.cache/models
           key: onnx-models-bge-small-minilm-v1
-      - run: uv sync --locked --python 3.12
+      - run: uv sync --locked --python ${{ matrix.python }}
       - name: Train fraud model (writes held-out metrics)
         run: uv run python -m app.fraud.model
       - run: uv run pytest -q
