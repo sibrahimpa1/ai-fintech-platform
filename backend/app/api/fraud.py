@@ -118,7 +118,7 @@ def customer_360(customer_id: str, request: Request, db: Session = Depends(get_d
     alert_list = list(alerts_)
     alert_ids = {a.id for a in alert_list}
     related = db.execute(select(WorkflowRun).where(WorkflowRun.subject_id.in_(loan_ids | alert_ids))
-                         .order_by(WorkflowRun.created_at.desc(), WorkflowRun.id.desc())).scalars().all()
+                         .order_by(WorkflowRun.created_at.desc(), WorkflowRun.subject_id.desc(), WorkflowRun.id.desc())).scalars().all()
     found = networks.network_of(db, customer_id)
     network = {"id": found["id"], "score": found["score"], "members": len(found["members"])} if found else None
     holds = db.execute(select(AccountHold).where(AccountHold.released_at.is_(None), AccountHold.account_id.in_(

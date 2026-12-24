@@ -1,7 +1,8 @@
 import math
 
+from app import clock
 from app.fraud.model import load, metrics
-from app.models import FraudAlert
+from app.models import FraudAlert, LoanApplication, WorkflowRun
 
 
 def test_model_beats_rules_baseline():
@@ -86,3 +87,21 @@ def test_seeded_customers_live_within_their_income(client, tokens):
     assert min(left[c] for c in applicants) > 0
     # The fraud patterns are still far outside ordinary spending.
     assert client.get("/api/networks", headers=tokens["analyst"]).json()["networks"][0]["score"] == 100
+
+
+def test_runs_that_started_in_the_same_moment_go_by_the_loan(client, db, tokens):
+    now = clock.now()
+    loans = [LoanApplication(id=f"LA-97{n}", customer_id="C-1009", amount=5_000, term_months=24, purpose="Repairs",
+                             status="withdrawn", submitted_at="2026-11-05") for n in range(4)]
+    # the run ids are against the order of the loans, as random ones can be
+    runs = [WorkflowRun(id=f"{9 - n}" * 12, workflow="loan_review", subject_id=loan.id, title=loan.id, status="completed", created_by="x@y",
+                        created_at=now, updated_at=now) for n, loan in enumerate(loans)]
+    db.add_all(loans + runs)
+    db.commit()
+    try:
+        shown = client.get("/api/customers/C-1009", headers=tokens["analyst"]).json()["workflows"]
+        assert [w["subject_id"] for w in shown if w["subject_id"].startswith("LA-97")] == ["LA-973", "LA-972", "LA-971", "LA-970"]
+    finally:
+        for row in runs + loans:
+            db.delete(row)
+        db.commit()
