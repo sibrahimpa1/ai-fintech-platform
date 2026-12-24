@@ -168,6 +168,32 @@ const count = <T>(xs: T[], key: (x: T) => string) => {
   for (const x of xs) out[key(x)] = (out[key(x)] ?? 0) + 1;
   return out;
 };
+/** Per day, oldest first and today last. The history is a total per day; what this visitor added comes on top. */
+function cashFlow(days = 60) {
+  const cents = new Map<string, number[]>();
+  const add = (at: string, series: number, amount: number) => {
+    const d = date(time(at)), day = cents.get(d) ?? [0, 0, 0, 0];
+    cents.set(d, day.map((v, i) => (i === series ? v + Math.round(amount * 100) : v)));
+  };
+  for (const [d, [received, spent]] of Object.entries(file<{ flow: Record<string, number[]> }>("core").flow)) cents.set(d, [received, spent, 0, 0]);
+  for (const t of all("transactions")) add(t.ts, t.direction === "credit" ? 0 : 1, Math.abs(t.amount));
+  for (const r of all("runs")) if (r.status === "completed") {
+    if (r.workflow === "vendor_payment" && r.result.outcome === "paid") add(r.updated_at, 2, r.result.amount ?? 0);
+    if (r.workflow === "loan_review" && r.result.outcome === "approved") add(r.updated_at, 3, r.result.amount ?? 0);
+  }
+  return Array.from({ length: days + 1 }, (_, i) => date(clock.now() - (days - i) * DAY)).map((d) => {
+    const [money_in, money_out, payments, loans] = (cents.get(d) ?? [0, 0, 0, 0]).map((c) => c / 100);
+    return { date: d, money_in, money_out, payments, loans };
+  });
+}
+function accountTotals() {
+  const kinds = [...new Set(all("accounts").map((a) => a.kind))].sort();
+  return kinds.map((kind) => {
+    const of = all("accounts").filter((a) => a.kind === kind);
+    return { kind, count: of.length, balance: round(sum(of.map((a) => a.balance)), 2) };
+  });
+}
+
 export function overview() {
   const since = clock.now() - 30 * DAY, runs = all("runs").filter((r) => time(r.created_at) >= since), done = runs.filter((r) => DONE.includes(r.status));
   const approvals = all("approvals"), withPerson = new Set(approvals.map((a) => a.run_id)), alerts = all("alerts"), answers = all("answers");
@@ -183,6 +209,7 @@ export function overview() {
       grounded_rate: round(answers.filter((a) => a.grounded).length / Math.max(1, answers.length), 3), audit_events: file("core").audit.seq + all("audit").length,
       fraud_pr_auc: file("quality").fraud.model.pr_auc,
     },
+    cash_flow: cashFlow(), accounts: accountTotals(),
     runs_by_day: Array.from({ length: 31 }, (_, i) => date(since + i * DAY)).map((d) => ({ date: d,
       ...Object.fromEntries(["loan_review", "vendor_payment", "aml_triage"].map((w) => [w, perDay[`${d} ${w}`] ?? 0])) })),
     outcomes: Object.entries(outcomes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, n]) => ({ workflow: k.split(" ")[0], outcome: k.split(" ")[1], count: n })),

@@ -52,6 +52,16 @@ def test_copilot_uses_tools(client, tokens):
     assert r["tool_calls"][0]["name"] == "search_documents" and "callback" in r["answer"].lower()
 
 
+def test_cash_flow_and_accounts(client, tokens):
+    data = client.get("/api/metrics/overview", headers=tokens["analyst"]).json()
+    flow = data["cash_flow"]
+    assert len(flow) == 61 and [d["date"] for d in flow] == sorted(d["date"] for d in flow)
+    assert all(d["money_out"] > 0 for d in flow[:-1]) and sum(d["money_in"] for d in flow) > 0
+    assert round(sum(d["payments"] for d in flow), 2) == data["kpis"]["payments_released"]
+    assert round(sum(d["loans"] for d in flow), 2) == data["kpis"]["loans_booked"]
+    assert {a["kind"] for a in data["accounts"]} >= {"checking", "savings", "card"}
+
+
 def test_metrics_overview(client, tokens):
     k = client.get("/api/metrics/overview", headers=tokens["analyst"]).json()["kpis"]
     assert k["runs_30d"] > 50 and 0 < k["automation_rate"] < 1

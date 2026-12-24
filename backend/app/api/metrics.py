@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import clock
 from app.db import get_db
-from app.models import Approval, AnswerRecord, AuditEvent, FraudAlert, WorkflowRun
+from app.models import Account, Approval, AnswerRecord, AuditEvent, FraudAlert, Transaction, WorkflowRun
 from app.security.auth import Principal, require
 
 router = APIRouter(prefix="/api/metrics", tags=["metrics"])
@@ -31,6 +31,23 @@ def _fraud_pr_auc() -> float | None:
         return fraud_metrics()["model"]["pr_auc"]
     except Exception:
         return None
+
+
+def cash_flow(db: Session, days: int = 60) -> list[dict]:
+    """Per day, oldest first and today last: what customers received and spent, and what this desk paid out."""
+    today = clock.now().date()
+    flow = {(today - timedelta(days=i)).isoformat(): dict.fromkeys(("money_in", "money_out", "payments", "loans"), 0.0)
+            for i in range(days, -1, -1)}
+    for ts, amount, direction in db.execute(select(Transaction.ts, Transaction.amount, Transaction.direction)
+                                            .where(Transaction.ts >= clock.now() - timedelta(days=days + 1))):
+        if day := flow.get(_aware(ts).date().isoformat()):
+            day["money_in" if direction == "credit" else "money_out"] += abs(amount)
+    released = {("vendor_payment", "paid"): "payments", ("loan_review", "approved"): "loans"}
+    for r in db.execute(select(WorkflowRun).where(WorkflowRun.status == "completed")).scalars():
+        series, day = released.get((r.workflow, r.result.get("outcome"))), flow.get(_aware(r.updated_at).date().isoformat())
+        if series and day:
+            day[series] += r.result.get("amount") or 0
+    return [{"date": d, **{k: round(v, 2) for k, v in values.items()}} for d, values in flow.items()]
 
 
 def overview_numbers(db: Session) -> dict:
@@ -70,6 +87,9 @@ def overview_numbers(db: Session) -> dict:
             "audit_events": db.execute(select(func.count()).select_from(AuditEvent)).scalar_one(),
             "fraud_pr_auc": _fraud_pr_auc(),
         },
+        "cash_flow": cash_flow(db),
+        "accounts": [{"kind": kind, "count": n, "balance": round(total, 2)} for kind, n, total in db.execute(
+            select(Account.kind, func.count(), func.sum(Account.balance)).group_by(Account.kind).order_by(Account.kind))],
         "runs_by_day": [{"date": d, **{w: by_day[d][w] for w in ("loan_review", "vendor_payment", "aml_triage")}}
                         for d in days],
         "outcomes": [{"workflow": w, "outcome": o, "count": c} for (w, o), c in sorted(outcome.items())],

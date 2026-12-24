@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { api, getToken, post, setToken, type User } from "./api";
 import { setServerNow } from "./format";
 
+export interface DemoUser { email: string; name: string; role: string; password: string }
+
 interface AuthState {
   user: User | null;
   ready: boolean;

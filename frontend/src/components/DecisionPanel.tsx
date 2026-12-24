@@ -1,58 +1,57 @@
+import { Check, CircleDashed, Phone, Play, RotateCcw, Scale, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 import { post, type Approval, type CaseFacts, type Condition, type Run } from "../api";
 import { useAuth } from "../auth";
 import { names, person, when } from "../format";
 import { useAction } from "../hooks";
-import { ErrorNote, Label, Mark, useToast } from "./ui";
-
-const OUTCOME: Record<string, string> = { completed: "Completed", rejected: "Rejected", failed: "Failed", running: "Running", expired: "Expired" };
+import { Badge, ErrorNote, Label, Mark, Status, useToast } from "./ui";
 
 export default function DecisionPanel({ facts, run, approval, onChange }: { facts: CaseFacts; run: Run | null; approval: Approval | null; onChange: () => void }) {
   const { can } = useAuth();
   const { busy, error, run: act } = useAction();
-  const pending = approval?.status === "pending";
   const mayStart = can("workflows:start");
+  if (!run) return (
+    <section className="hero">
+      <span className="badge bg-white/18">Not started</span>
+      <h2 className="mt-4 text-xl">Run the checks</h2>
+      {facts.previous && <p className="mt-1.5 text-white/90">{facts.previous}</p>}
+      {error && <div className="mt-4"><ErrorNote error={error} /></div>}
+      {mayStart
+        ? <button className="btn mt-5 w-full border-0 text-accent" disabled={busy} onClick={() => act(async () => { await post("/api/workflows", { workflow: facts.kind, subject_id: facts.subject_id }); onChange(); })}><Play className="size-4" aria-hidden />Start case</button>
+        : <p className="mt-3 text-white/90">Your role cannot start cases</p>}
+    </section>
+  );
+  if (approval?.status === "pending") return <Pending approval={approval} onChange={onChange} />;
   return (
-    <div className="space-y-5">
-      {!run && (
-        <>
-          <h2 className="text-lg">Not started</h2>
-          {facts.previous && <p className="text-mute">{facts.previous}</p>}
-          <ErrorNote error={error} />
-          {mayStart
-            ? <button className="btn btn-primary w-full" disabled={busy} onClick={() => act(async () => { await post("/api/workflows", { workflow: facts.kind, subject_id: facts.subject_id }); onChange(); })}>Start case</button>
-            : <p className="text-mute">Your role cannot start cases</p>}
-        </>
+    <section className="card grid gap-5">
+      <div><Status value={run.status} />{run.summary && <p className="mt-3 text-lg leading-6 font-medium break-words">{names(run.summary)}</p>}</div>
+      {run.status === "failed" && mayStart && (
+        <><ErrorNote error={error} /><button className="btn btn-primary w-full" disabled={busy} onClick={() => act(async () => { await post(`/api/workflows/${run.id}/retry`); onChange(); })}><RotateCcw className="size-4" aria-hidden />Continue from failed step</button></>
       )}
-      {run && !pending && (
-        <>
-          <h2 className="text-lg">{OUTCOME[run.status] ?? run.status}</h2>
-          {run.summary && <p className="break-words">{names(run.summary)}</p>}
-          {run.status === "failed" && mayStart && (
-            <><ErrorNote error={error} /><button className="btn btn-primary w-full" disabled={busy} onClick={() => act(async () => { await post(`/api/workflows/${run.id}/retry`); onChange(); })}>Continue from failed step</button></>
-          )}
-          {approval && <Stages approval={approval} />}
-        </>
-      )}
-      {pending && <Pending approval={approval} onChange={onChange} />}
-    </div>
+      {approval && <Stages approval={approval} />}
+    </section>
   );
 }
 
+/** Everyone who has to sign, in order. */
 function Stages({ approval }: { approval: Approval }) {
   return (
-    <ol className="space-y-3 border-t border-rule pt-4">
-      {approval.stages.map((s, i) => (
-        <li key={i} className="flex gap-2">
-          {s.signature ? <Mark status={s.signature.decision === "approved" ? "ok" : "fail"} /> : <span aria-hidden className="mt-1 size-3.5 shrink-0 rounded-full border-2 border-edge" />}
-          <div className="min-w-0">
-            <div className="font-medium">{s.label}</div>
-            {s.signature
-              ? <div className="text-mute">{person(s.signature.signer)}{s.signature.acting_for && ` for ${person(s.signature.acting_for)}`}, {when(s.signature.signed_at)}{s.signature.comment && <p className="break-words text-ink">{s.signature.comment}</p>}</div>
-              : approval.status === "pending" && <div className="text-mute">{s.holders.length ? s.holders.join(", ") : "Nobody has this authority"}</div>}
-          </div>
-        </li>
-      ))}
+    <ol className="grid">
+      {approval.stages.map((s, i) => {
+        const g = s.signature, last = i === approval.stages.length - 1;
+        return (
+          <li key={i} className="relative flex gap-3 pb-4 last:pb-0">
+            {!last && <span aria-hidden className={`absolute top-8 bottom-0 left-[13px] w-0.5 rounded ${g ? "bg-accent-2" : "bg-line"}`} />}
+            {g ? <Mark status={g.decision === "approved" ? "ok" : "fail"} size="size-7" /> : <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-ink/6 text-mute"><CircleDashed className="size-4" /></span>}
+            <div className="min-w-0 pt-0.5">
+              <div className="font-medium">{s.label}</div>
+              {g
+                ? <div className="text-sm text-mute">{person(g.signer)}{g.acting_for && ` for ${person(g.acting_for)}`}, {when(g.signed_at)}{g.comment && <p className="mt-1.5 rounded-xl bg-well px-3 py-2 break-words text-ink">{g.comment}</p>}</div>
+                : approval.status === "pending" && <div className="text-sm text-mute">{s.holders.length ? s.holders.join(", ") : "Nobody has this authority"}</div>}
+            </div>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -73,26 +72,29 @@ function Pending({ approval: a, onChange }: { approval: Approval; onChange: () =
     }
   });
   return (
-    <>
-      <div>
-        <h2 className="text-lg">{a.action}</h2>
-        <ul className="mt-2 space-y-1.5">{a.reasons.map((r) => <li key={r} className="flex gap-2"><Mark status="warn" /><span className="min-w-0 break-words">{r}</span></li>)}</ul>
+    <section className="card flush">
+      <div className="hero rounded-none!">
+        <span className="badge bg-white/18"><ShieldCheck className="size-3.5" aria-hidden />{a.can_sign ? "You can sign" : `Needs ${a.stages.find((s) => !s.signature)?.label}`}</span>
+        <h2 className="mt-3.5 text-lg leading-6">{a.action.replace(/-(?=\d)/g, "-\u2060")}</h2>
       </div>
-      {a.conditions.map((c) => <ConditionBox key={c.key} approval={a} condition={c} onChange={onChange} />)}
-      <Stages approval={a} />
-      {a.can_sign ? (
-        <div className="space-y-3 border-t border-rule pt-4">
-          {a.signing_for && <p className="text-mute">You are signing for {person(a.signing_for)}</p>}
-          <Label text="Comment (required to reject)"><textarea className="area" rows={2} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} /></Label>
-          <ErrorNote error={error} />
-          {blocked && <p className="text-warn">{blocked}</p>}
-          <div className="flex gap-2">
-            <button className="btn btn-primary flex-1" disabled={busy || !!blocked} onClick={() => decide("approved")}>Approve</button>
-            <button className="btn flex-1" disabled={busy || !comment.trim()} onClick={() => decide("rejected")}>Reject</button>
+      <div className="grid gap-5 p-6 max-sm:p-4.5">
+        <ul className="grid gap-2.5">{a.reasons.map((r) => <li key={r} className="flex gap-2.5 text-sm"><Mark status="warn" /><span className="min-w-0 break-words">{r}</span></li>)}</ul>
+        {a.conditions.map((c) => <ConditionBox key={c.key} approval={a} condition={c} onChange={onChange} />)}
+        <Stages approval={a} />
+        {a.can_sign ? (
+          <div className="grid gap-3 border-t border-line pt-5">
+            {a.signing_for && <div><Badge tone="accent">You are signing for {person(a.signing_for)}</Badge></div>}
+            <Label text="Comment (required to reject)"><textarea className="field" rows={2} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} /></Label>
+            <ErrorNote error={error} />
+            {blocked && <p className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{blocked}</p>}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button className="btn" disabled={busy || !comment.trim()} onClick={() => decide("rejected")}><X className="size-4" aria-hidden />Reject</button>
+              <button className="btn btn-primary" disabled={busy || !!blocked} onClick={() => decide("approved")}><Check className="size-4" aria-hidden />Approve</button>
+            </div>
           </div>
-        </div>
-      ) : <p className="border-t border-rule pt-4 text-mute">{a.why_not}</p>}
-    </>
+        ) : !a.why_not?.startsWith("Needs the") && <p className="well text-sm text-mute">{a.why_not}</p>}
+      </div>
+    </section>
   );
 }
 
@@ -102,29 +104,31 @@ function ConditionBox({ approval, condition: c, onChange }: { approval: Approval
   const [contact, setContact] = useState("");
   const locked = !can("workflows:start") || approval.stages.some((s) => s.signature);
   const save = (path: string, body: object) => run(async () => { await post(`/api/approvals/${approval.id}/${path}`, body); onChange(); });
+  const Icon = c.key === "callback" ? Phone : Scale;
   return (
-    <fieldset className="border-t border-rule pt-4" disabled={busy || locked}>
-      <legend className="float-left mb-2 flex w-full gap-2 font-medium"><Mark status={c.done ? "ok" : c.confirmed === false ? "fail" : "warn"} />{c.label}</legend>
-      <div className="clear-both space-y-2">
+    <fieldset className="well min-w-0" disabled={busy || locked}>
+      <legend className="sr-only">{c.label}</legend>
+      <div aria-hidden className="mb-3 flex items-center gap-2.5 font-medium"><Icon className="size-4 text-accent" />{c.label}<span className="ml-auto"><Mark status={c.done ? "ok" : c.confirmed === false ? "fail" : "warn"} /></span></div>
+      <div className="grid gap-2.5">
         {c.key === "callback" && (
           <>
-            <div>{c.phone}</div>
-            {c.at && <div className="text-mute">{c.contact} {c.confirmed ? "confirmed" : "did not confirm"}. {person(c.by)}, {when(c.at)}</div>}
+            <div className="text-lg font-semibold">{c.phone}</div>
+            {c.at && <div className="text-sm text-mute">{c.contact} {c.confirmed ? "confirmed" : "did not confirm"}. {person(c.by)}, {when(c.at)}</div>}
             {!c.done && !locked && (
-              <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void save("callback", { contact, confirmed: true }); }}>
+              <form className="grid gap-2.5" onSubmit={(e) => { e.preventDefault(); void save("callback", { contact, confirmed: true }); }}>
                 <Label text="Who confirmed the change"><input className="field" required minLength={2} maxLength={120} value={contact} onChange={(e) => setContact(e.target.value)} /></Label>
-                <div className="flex gap-2">
-                  <button className="btn flex-1" disabled={contact.trim().length < 2}>Confirmed</button>
-                  <button type="button" className="btn flex-1" disabled={contact.trim().length < 2} onClick={() => save("callback", { contact, confirmed: false })}>Not confirmed</button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" className="btn btn-sm px-2" disabled={contact.trim().length < 2} onClick={() => save("callback", { contact, confirmed: false })}>Not confirmed</button>
+                  <button className="btn btn-sm btn-primary px-2" disabled={contact.trim().length < 2}>Confirmed</button>
                 </div>
               </form>
             )}
           </>
         )}
         {c.key === "factor" && c.options?.map((o) => (
-          <label key={o.key} className={`flex gap-2 ${o.ok ? "" : "text-mute"}`}>
+          <label key={o.key} className={`flex gap-3 rounded-xl border p-3 transition ${c.value === o.key ? "border-accent/50 bg-soft" : "border-line bg-card"} ${o.ok ? "" : "text-mute"}`}>
             <input type="radio" name={`factor-${approval.id}`} className="mt-0.5" disabled={!o.ok} checked={c.value === o.key} onChange={() => save("factor", { factor: o.key })} />
-            <span className="min-w-0">{o.label}<span className="block text-sm text-mute">{o.ok ? "" : "Not met: "}{o.detail}</span></span>
+            <span className="min-w-0 text-sm font-medium">{o.label}<span className="block text-xs font-normal text-mute">{o.ok ? "" : "Not met: "}{o.detail}</span></span>
           </label>
         ))}
         <ErrorNote error={error} />

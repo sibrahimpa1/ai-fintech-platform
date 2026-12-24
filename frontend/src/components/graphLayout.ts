@@ -8,13 +8,13 @@ export interface Flow { key: string; amount: number; start: Point; bend: Point; 
 export interface Layout { nodes: Node[]; edges: Edge[]; flows: Flow[] }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
-const FONT = 13;
+const FONT = 12;
 const RADIUS = { customer: 13, device: 10, vendor: 14 };
 
-/** A little wider than IBM Plex Sans Condensed draws it, so a placement never depends on the browser. */
+/** A little wider than Geist draws it, so a placement never depends on the browser. */
 export function textWidth(text: string): number {
   let em = 0;
-  for (const c of text) em += /[mwMW]/.test(c) ? 0.82 : /[A-Z$]/.test(c) ? 0.6 : /[ ,.'()|ijl-]/.test(c) ? 0.31 : 0.52;
+  for (const c of text) em += /[mwMW]/.test(c) ? 0.93 : /[A-Z]/.test(c) ? 0.72 : /[\d$]/.test(c) ? 0.67 : /[frt()-]/.test(c) ? 0.44 : /[ ,.'|ijl]/.test(c) ? 0.3 : 0.6;
   return em * FONT;
 }
 export const amountText = (n: number) => "$" + Math.round(n).toLocaleString("en-US");

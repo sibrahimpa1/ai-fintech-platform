@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, Check, CreditCard, History, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { del, post, type Contribution } from "../api";
 import { useAuth } from "../auth";
 import { Drivers } from "../components/CaseFile";
-import { ErrorNote, Label, Loading, Section, Status, useToast } from "../components/ui";
-import { day, num, pct, person, usd } from "../format";
+import { curve, Legend, steps, useWidth } from "../components/charts";
+import { Badge, ErrorNote, Label, Loading, PageHead, Ring, Section, Status, useToast } from "../components/ui";
+import { compact, day, num, pct, person, usd } from "../format";
 import { useAction, useApi, useDebounced } from "../hooks";
 
 interface Rule { review_threshold: number; block_threshold: number; min_review_amount: number }
@@ -21,8 +23,8 @@ const range = (r: Range) => `${usd(r.low)} to ${usd(r.high)}`;
 
 export default function FraudPolicy() {
   const policy = useApi<Policy>("/api/fraud/policy");
-  if (policy.error) return <div className="p-4"><ErrorNote error={policy.error} retry={policy.reload} /></div>;
-  if (!policy.data) return <Loading />;
+  if (policy.error) return <ErrorNote error={policy.error} retry={policy.reload} />;
+  if (!policy.data) return <Loading lines={10} />;
   return <Desk key={policy.data.active.version} policy={policy.data} reload={policy.reload} />;
 }
 
@@ -52,49 +54,57 @@ function Desk({ policy, reload }: { policy: Policy; reload: () => Promise<void> 
     toast(`Version ${v.version} proposed`, () => void del(`/api/fraud/policy/${v.version}`).then(reload));
   });
   return (
-    <div className="mx-auto max-w-[1360px] px-4 py-5 lg:px-6">
-      <h1 className="mb-4 text-xl">Fraud policy</h1>
+    <div className="grid gap-5">
+      <PageHead title="Fraud policy" note={`Version ${policy.active.version} is active`}>
+        {changed && <button className="btn" onClick={() => setRule(ruleOf(policy.active))}><RotateCcw className="size-4" aria-hidden />Reset</button>}
+        {sim && !same(rule, sim.recommended) && <button className="btn btn-primary" onClick={() => setRule(ruleOf(sim.recommended))}><Sparkles className="size-4" aria-hidden />Use recommended</button>}
+      </PageHead>
       {open && <Proposal version={open} reload={reload} />}
-      <div className="grid gap-8 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <div className="space-y-5">
-          <Threshold label="Review from score" value={rule.review_threshold} max={rule.block_threshold - 0.01} onChange={(v) => set({ review_threshold: v })} />
-          <Threshold label="Block from score" value={rule.block_threshold} min={rule.review_threshold + 0.01} max={0.99} onChange={(v) => set({ block_threshold: v })} />
-          <Label text="Skip reviews below, $"><Num value={rule.min_review_amount} max={100000} onChange={(v) => set({ min_review_amount: v })} /></Label>
-          <div className="flex flex-wrap gap-2">
-            {sim && !same(rule, sim.recommended) && <button className="btn" onClick={() => setRule(ruleOf(sim.recommended))}>Use recommended</button>}
-            {changed && <button className="btn" onClick={() => setRule(ruleOf(policy.active))}>Reset</button>}
+      <div className="grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <Section title="Thresholds" icon={SlidersHorizontal}>
+          <div className="grid gap-5">
+            <Threshold label="Review from score" value={rule.review_threshold} max={rule.block_threshold - 0.01} onChange={(v) => set({ review_threshold: v })} />
+            <Threshold label="Block from score" value={rule.block_threshold} min={rule.review_threshold + 0.01} max={0.99} onChange={(v) => set({ block_threshold: v })} />
+            <Zones rule={rule} />
+            <Label text="Skip reviews below, $"><Num value={rule.min_review_amount} max={100000} onChange={(v) => set({ min_review_amount: v })} /></Label>
+            <fieldset className="grid grid-cols-2 gap-3 border-t border-line pt-5">
+              <legend className="sr-only">Assumptions</legend>
+              <Label text="Cost of a review, $"><Num value={assume.review_cost} max={1000} onChange={(v) => setAssume({ ...assume, review_cost: v })} /></Label>
+              <Label text="Wrong block, $"><Num value={assume.false_block_cost} max={10000} onChange={(v) => setAssume({ ...assume, false_block_cost: v })} /></Label>
+              <Label text="Reviews a day"><Num value={assume.reviews_per_day} max={5000} step={1} onChange={(v) => setAssume({ ...assume, reviews_per_day: Math.round(v) })} /></Label>
+              <Label text="Caught in review, %"><Num value={Math.round(assume.review_catch_rate * 100)} max={100} step={1} onChange={(v) => setAssume({ ...assume, review_catch_rate: v / 100 })} /></Label>
+            </fieldset>
+            {can("workflows:start") && !open && changed && (
+              <form className="enter grid gap-3 border-t border-line pt-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+                <Label text="Reason for the change"><textarea className="field" rows={2} required minLength={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Label>
+                <ErrorNote error={propose.error} />
+                <button className="btn btn-primary w-full" disabled={propose.busy || note.trim().length < 3 || !!error}>Propose version {policy.versions[0].version + 1}</button>
+              </form>
+            )}
           </div>
-          <fieldset className="grid grid-cols-2 gap-3 border-t border-rule pt-4">
-            <legend className="sr-only">Assumptions</legend>
-            <Label text="Cost of a review, $"><Num value={assume.review_cost} max={1000} onChange={(v) => setAssume({ ...assume, review_cost: v })} /></Label>
-            <Label text="Wrong block, $"><Num value={assume.false_block_cost} max={10000} onChange={(v) => setAssume({ ...assume, false_block_cost: v })} /></Label>
-            <Label text="Reviews a day"><Num value={assume.reviews_per_day} max={5000} step={1} onChange={(v) => setAssume({ ...assume, reviews_per_day: Math.round(v) })} /></Label>
-            <Label text="Caught in review, %"><Num value={Math.round(assume.review_catch_rate * 100)} max={100} step={1} onChange={(v) => setAssume({ ...assume, review_catch_rate: v / 100 })} /></Label>
-          </fieldset>
-          {can("workflows:start") && !open && changed && (
-            <form className="space-y-3 border-t border-rule pt-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-              <Label text="Reason for the change"><textarea className="area" rows={2} required minLength={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Label>
-              <ErrorNote error={propose.error} />
-              <button className="btn btn-primary w-full" disabled={propose.busy || note.trim().length < 3 || !!error}>Propose version {policy.versions[0].version + 1}</button>
-            </form>
-          )}
-        </div>
-        <div className="min-w-0">
+        </Section>
+        <div className="grid min-w-0 gap-5">
           <ErrorNote error={error} />
-          {sim ? <Outcome sim={sim} changed={changed} /> : <Loading />}
+          {sim ? <Outcome sim={sim} changed={changed} /> : !error && <Loading lines={9} />}
         </div>
       </div>
-      <div className="mt-8 grid gap-x-8 lg:grid-cols-2">
-        <Section title="Versions">
-          <div className="overflow-x-auto"><table className="w-full"><thead><tr><th>Version</th><th>Review</th><th>Block</th><th>By</th><th>Status</th></tr></thead><tbody>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <Section flush title="Versions" icon={History}>
+          <div className="overflow-x-auto"><table className="table"><thead><tr><th>Version</th><th className="r">Review</th><th className="r">Block</th><th>Status</th></tr></thead><tbody>
             {policy.versions.map((v) => (
-              <tr key={v.version}><td className="cell"><button className="link" title="Load these thresholds" onClick={() => setRule(ruleOf(v))}>{v.version}</button>{v.note && <span className="block text-sm text-mute">{v.note}</span>}</td><td className="cell">{v.review_threshold}</td><td className="cell">{v.block_threshold}</td><td className="cell">{person(v.proposed_by)}<span className="block whitespace-nowrap text-sm text-mute">{day(v.activated_at ?? v.proposed_at)}</span></td><td className="cell"><Status value={v.status} /></td></tr>
+              <tr key={v.version}><td><button className="link" title="Load these thresholds" onClick={() => setRule(ruleOf(v))}>Version {v.version}</button><span className="block text-xs text-mute">{v.note && `${v.note}. `}{person(v.proposed_by)}, {day(v.activated_at ?? v.proposed_at)}</span></td><td className="r">{v.review_threshold}</td><td className="r">{v.block_threshold}</td><td><Status value={v.status} /></td></tr>
             ))}</tbody></table></div>
         </Section>
         {can("workflows:start") && <Score />}
       </div>
     </div>
   );
+}
+
+/** What happens to a payment at each score. */
+function Zones({ rule }: { rule: Rule }) {
+  const zones = [["Allow", rule.review_threshold, "bg-good-soft text-good"], ["Review", rule.block_threshold - rule.review_threshold, "bg-warn-soft text-warn"], ["Block", 1 - rule.block_threshold, "bg-bad-soft text-bad"]] as const;
+  return <div className="flex h-8 gap-1 text-xs font-medium" aria-hidden>{zones.map(([text, share, cls]) => <span key={text} className={`grid min-w-1 place-items-center overflow-hidden rounded-lg transition-[flex-grow] ${cls}`} style={{ flex: `${share} 1 0` }}>{share > 0.17 && text}</span>)}</div>;
 }
 
 function Num({ value, onChange, max, step = "any" }: { value: number; onChange: (v: number) => void; max: number; step?: number | "any" }) {
@@ -107,7 +117,7 @@ function Num({ value, onChange, max, step = "any" }: { value: number; onChange: 
 function Threshold({ label, value, onChange, min = 0.01, max }: { label: string; value: number; onChange: (v: number) => void; min?: number; max: number }) {
   const clamp = (v: number) => Math.round(Math.min(max, Math.max(min, v)) * 1000) / 1000;
   return (
-    <label className="block"><span className="mb-1 flex justify-between text-mute">{label}<span className="font-medium text-ink">{value.toFixed(2)}</span></span>
+    <label className="block"><span className="mb-2 flex items-center justify-between text-sm text-mute">{label}<span className="text-xl font-semibold tracking-tight text-ink">{value.toFixed(2)}</span></span>
       <input type="range" className="w-full" min={0.01} max={0.99} step={0.01} value={value} onChange={(e) => onChange(clamp(+e.target.value))} /></label>
   );
 }
@@ -120,49 +130,50 @@ function Outcome({ sim, changed }: { sim: Sim; changed: boolean }) {
     ["Fraud caught", (r) => pct(r.catch_rate), (r) => r.catch_rate, false],
     ["Fraud value stopped", (r) => pct(r.value_stopped_rate), (r) => r.value_stopped_rate, false],
     ["Good customers blocked", (r) => num(r.customers_interrupted), (r) => r.customers_interrupted, true],
-    ["Reviews a day", (r) => `${r.queue_per_day}, up to ${r.busiest_day}`, (r) => r.queue_per_day, true],
+    ["Reviews a day", (r) => String(r.queue_per_day), (r) => r.queue_per_day, true],
+    ["Busiest day", (r) => num(r.busiest_day), (r) => r.busiest_day, true],
     ["Reviews not reached", (r) => num(r.not_reached), (r) => r.not_reached, true],
   ];
+  const better = saving.value >= 0;
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="text-lg">{!changed ? `Version ${a.version}, last 30 days` : saving.value >= 0 ? `Saves ${usd(saving.value)} in 30 days` : `Costs ${usd(-saving.value)} more in 30 days`}</h2>
-        <span className="text-mute">{changed && <>90% interval {range(saving)}. </>}{day(sim.window.from)} to {day(sim.window.to)}</span>
-      </div>
-      <Curve sim={sim} />
-      <table className="mt-5 w-full"><thead><tr><th /><th className="!text-right">Version {a.version}</th>{changed && <th className="!text-right">Draft</th>}</tr></thead><tbody>
+      <Section title="Cost by review threshold" aside={<Legend items={[["Total cost", "var(--color-accent)"], ["Fraud lost", "#e58a9f"]]} />}>
+        <div className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-1">
+          <span className="text-3xl font-semibold tracking-tight">{usd(c.cost)}</span>
+          {changed ? <span className="mb-1.5"><Badge tone={better ? "good" : "bad"}>{better ? "Saves" : "Costs"} {usd(Math.abs(saving.value))}{!better && " more"}</Badge></span> : null}
+          <span className="mb-1 text-sm text-mute">{day(sim.window.from)} to {day(sim.window.to)}{changed && `, 90% interval ${range(saving)}`}</span>
+        </div>
+        <Curve sim={sim} />
+      </Section>
+      <dl className="grid grid-cols-2 gap-4 max-sm:gap-3 lg:grid-cols-4">
         {rows.map(([name, show, value, lowerBetter]) => {
-          const diff = value(c) - value(a), good = lowerBetter ? diff < 0 : diff > 0;
-          return <tr key={name}><td className="cell">{name}</td><td className="cell text-right">{show(a)}</td>{changed && <td className={`cell text-right ${diff === 0 ? "" : good ? "font-medium text-ok" : "font-medium text-bad"}`}>{show(c)}</td>}</tr>;
+          const diff = value(c) - value(a), good = lowerBetter ? diff < 0 : diff > 0, Icon = diff === 0 ? Minus : diff > 0 ? ArrowUpRight : ArrowDownRight;
+          return (
+            <div key={name} className="card p-4!"><dt className="text-xs text-mute">{name}</dt>
+              <dd className="mt-1 text-xl font-semibold tracking-tight">{show(c)}</dd>
+              {changed && <dd className="mt-2"><Badge tone={diff === 0 ? "mute" : good ? "good" : "bad"}><Icon className="size-3" aria-hidden />from {show(a)}</Badge></dd>}</div>
+          );
         })}
-      </tbody></table>
+      </dl>
     </>
   );
 }
 
 /** Total cost by review threshold, split into fraud lost and the cost of working and blocking. */
 function Curve({ sim }: { sim: Sim }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(720);
+  const [box, width] = useWidth(260, 720), fill = useId();
   const [hover, setHover] = useState<number | null>(null);
-  useEffect(() => {
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, e.contentRect.width)));
-    ro.observe(box.current!);
-    return () => ro.disconnect();
-  }, []);
-  const H = 240, L = 52, R = 12, T = 28, B = 36, pts = sim.curve;
-  const top = Math.max(...pts.map((p) => p.cost)) * 1.05;
+  const H = 280, L = 48, R = 12, T = 44, B = 26, pts = sim.curve;
+  const ticks = steps(Math.max(...pts.map((p) => p.cost))), top = ticks.at(-1)!;
   // The interesting thresholds are small, so the axis is logarithmic.
   const x = (v: number) => L + (Math.log(v / 0.01) / Math.log(0.9 / 0.01)) * (width - L - R);
   const y = (v: number) => T + (1 - v / top) * (H - T - B);
-  const line = (f: (p: Point) => number) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.review_threshold)} ${y(f(p))}`).join("");
-  const area = `${line((p) => p.fraud_loss)}L${x(pts.at(-1)!.review_threshold)} ${y(0)}L${x(pts[0].review_threshold)} ${y(0)}Z`;
-  const tick = 10 ** Math.floor(Math.log10(top)) / (top / 10 ** Math.floor(Math.log10(top)) < 3 ? 2 : 1);
-  const ticks = Array.from({ length: Math.floor(top / tick) + 1 }, (_, i) => i * tick);
+  const line = (f: (p: Point) => number) => curve(pts.map((p) => [x(p.review_threshold), y(f(p))]));
+  const area = (f: (p: Point) => number) => `${line(f)}L${x(pts.at(-1)!.review_threshold)} ${y(0)}L${x(pts[0].review_threshold)} ${y(0)}Z`;
   const h = hover == null ? null : pts[hover];
-  const mark = (v: number, text: string, cls: string, up: boolean) => {
-    const px = x(Math.min(0.9, Math.max(0.01, v))), right = px > width - 90;
-    return <g className={cls}><line x1={px} x2={px} y1={T - (up ? 14 : 2)} y2={H - B} stroke="currentColor" strokeWidth="1.5" /><text x={px + (right ? -4 : 4)} y={up ? 12 : 24} textAnchor={right ? "end" : "start"} fontSize="12" fill="currentColor">{text}</text></g>;
+  const mark = (v: number, text: string, color: string, up: boolean) => {
+    const px = x(Math.min(0.9, Math.max(0.01, v))), w = text.length * 7 + 16, left = Math.min(width - w, Math.max(0, px - w / 2)), ty = up ? 0 : 23;
+    return <g><line x1={px} x2={px} y1={ty + 20} y2={H - B} stroke={color} strokeWidth="1.75" strokeDasharray={up ? "4 4" : undefined} /><rect x={left} y={ty} width={w} height="20" rx="10" fill={color} /><text x={left + w / 2} y={ty + 14} textAnchor="middle" fontSize="12" fontWeight="600" fill="#fff">{text}</text></g>;
   };
   const changed = sim.candidate.review_threshold !== sim.current.review_threshold;
   return (
@@ -172,17 +183,20 @@ function Curve({ sim }: { sim: Sim }) {
           const px = e.nativeEvent.offsetX;
           setHover(pts.reduce((best, p, i) => (Math.abs(x(p.review_threshold) - px) < Math.abs(x(pts[best].review_threshold) - px) ? i : best), 0));
         }}>
-        {ticks.map((t) => <g key={t}><line x1={L} x2={width - R} y1={y(t)} y2={y(t)} stroke="var(--color-rule)" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="12" fill="var(--color-mute)">${num(t / 1000)}k</text></g>)}
-        {[0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 0.9].map((t) => <text key={t} x={x(t)} y={H - B + 16} textAnchor="middle" fontSize="12" fill="var(--color-mute)">{t}</text>)}
-        <path d={area} fill="var(--color-bad-soft)" /><path d={line((p) => p.cost)} fill="none" stroke="var(--color-ink)" strokeWidth="2" />
-        {mark(sim.current.review_threshold, `Version ${sim.current.version}`, "text-mute", true)}
-        {changed && mark(sim.candidate.review_threshold, "Draft", "text-ink", false)}
-        {h && <circle cx={x(h.review_threshold)} cy={y(h.cost)} r="4" fill="var(--color-ink)" />}
+        <defs><linearGradient id={fill} x1="0" x2="0" y1="0" y2="1"><stop stopColor="var(--color-accent-2)" stopOpacity="0.32" /><stop offset="1" stopColor="var(--color-accent-2)" stopOpacity="0.02" /></linearGradient></defs>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={width - R} y1={y(t)} y2={y(t)} stroke="var(--color-line)" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="12" fill="var(--color-mute)">{compact(t)}</text></g>)}
+        {[0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 0.9].map((t) => <text key={t} x={x(t)} y={H - 6} textAnchor="middle" fontSize="12" fill="var(--color-mute)">{t}</text>)}
+        <path d={area((p) => p.cost)} fill={`url(#${fill})`} /><path d={area((p) => p.fraud_loss)} fill="#e58a9f" fillOpacity="0.28" />
+        <path d={line((p) => p.fraud_loss)} fill="none" stroke="#e58a9f" strokeWidth="1.75" /><path d={line((p) => p.cost)} fill="none" stroke="var(--color-accent)" strokeWidth="2.5" />
+        {mark(sim.current.review_threshold, `Version ${sim.current.version}`, "#64756d", true)}
+        {changed && mark(sim.candidate.review_threshold, "Draft", "var(--color-accent)", false)}
+        {h && <circle cx={x(h.review_threshold)} cy={y(h.cost)} r="4.5" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" />}
       </svg>
-      <div className="flex flex-wrap justify-between gap-x-4 text-sm text-mute">
-        <span className="flex gap-4"><span><span aria-hidden className="mr-1.5 inline-block h-0.5 w-4 bg-ink align-middle" />Total cost</span><span><span aria-hidden className="mr-1.5 inline-block size-3 bg-bad-soft align-middle" />Fraud lost</span></span>
-        <span>{h ? `${h.review_threshold}: ${usd(h.cost)}, ${usd(h.fraud_loss)} lost, ${h.queue_per_day} reviews a day` : "Review from score"}</span>
-      </div>
+      {h && (
+        <div className="pointer-events-none absolute top-11 z-10 rounded-xl bg-ink px-3 py-2 text-xs text-white shadow-pop" style={x(h.review_threshold) > width / 2 ? { right: width - x(h.review_threshold) + 12 } : { left: x(h.review_threshold) + 12 }}>
+          <div className="text-white/75">Review from {h.review_threshold}</div><div className="font-semibold">{usd(h.cost)}</div><div>{usd(h.fraud_loss)} lost, {h.queue_per_day} reviews a day</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -191,16 +205,19 @@ function Proposal({ version: v, reload }: { version: Version; reload: () => Prom
   const { busy, error, run } = useAction();
   const toast = useToast();
   const settle = (approve: boolean) => run(async () => { await post(`/api/fraud/policy/${v.version}/decision`, { approve }); await reload(); toast(approve ? `Version ${v.version} is active` : "Rejected"); });
+  const buttons = v.can_sign || v.can_withdraw;
   return (
-    <section aria-label="Open proposal" className="mb-6 flex flex-wrap items-center justify-between gap-4 bg-band p-4">
-      <div className="min-w-0"><h2 className="text-lg">Version {v.version}: review from {v.review_threshold}, block from {v.block_threshold}</h2>
-        <p className="text-mute">{v.note}. {person(v.proposed_by)}, {day(v.proposed_at)}{v.simulation.saving && `. Saving ${usd(v.simulation.saving.value)} in 30 days (${range(v.simulation.saving)})`}</p>
-        <ErrorNote error={error} /></div>
-      <div className="flex gap-2">
-        {v.can_sign && <><button className="btn btn-primary" disabled={busy} onClick={() => settle(true)}>Activate</button><button className="btn" disabled={busy} onClick={() => settle(false)}>Reject</button></>}
-        {v.can_withdraw && <button className="btn" disabled={busy} onClick={() => run(async () => { await del(`/api/fraud/policy/${v.version}`); await reload(); })}>Withdraw</button>}
-        {!v.can_sign && !v.can_withdraw && <span className="text-mute">{v.why_not}</span>}
-      </div>
+    <section aria-label="Open proposal" className="hero flex flex-wrap items-center justify-between gap-5">
+      <div className="min-w-0 flex-1 basis-80"><span className="badge bg-white/18">Waiting for approval</span>
+        <h2 className="mt-3 text-xl">Version {v.version}: review from {v.review_threshold}, block from {v.block_threshold}</h2>
+        <p className="mt-1 text-white/90">{v.note}. {person(v.proposed_by)}, {day(v.proposed_at)}{v.simulation.saving && `. Saving ${usd(v.simulation.saving.value)} in 30 days (${range(v.simulation.saving)})`}</p>
+        {error && <div className="mt-3"><ErrorNote error={error} /></div>}</div>
+      {buttons ? (
+        <div className="flex flex-wrap gap-2.5">
+          {v.can_withdraw && <button className="btn border-0 bg-white/18 text-white hover:bg-white/28" disabled={busy} onClick={() => run(async () => { await del(`/api/fraud/policy/${v.version}`); await reload(); })}>Withdraw</button>}
+          {v.can_sign && <><button className="btn border-0 bg-white/18 text-white hover:bg-white/28" disabled={busy} onClick={() => settle(false)}><X className="size-4" aria-hidden />Reject</button><button className="btn border-0 text-accent" disabled={busy} onClick={() => settle(true)}><Check className="size-4" aria-hidden />Activate</button></>}
+        </div>
+      ) : <span className="badge h-8 bg-white/18 px-3.5">{v.why_not}</span>}
     </section>
   );
 }
@@ -209,20 +226,26 @@ function Score() {
   const { busy, error, run } = useAction();
   const [form, setForm] = useState({ account_id: "A-1030-CA", amount: "1290", merchant: "VoltBox Electronics", category: "electronics", channel: "online", country: "RO", new_device: true });
   const [res, setRes] = useState<{ score: number; decision: string; policy_version: number; contributions: Contribution[] } | null>(null);
+  const tone = res?.decision === "block" ? "bad" : res?.decision === "review" ? "warn" : "good";
   const text = (k: "account_id" | "amount" | "merchant" | "country") => ({ className: "field", required: true, value: form[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: k === "country" ? e.target.value.toUpperCase() : e.target.value }) });
   return (
-    <Section title="Try a transaction">
+    <Section title="Try a transaction" icon={CreditCard}>
       <form className="grid grid-cols-2 gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void run(async () => setRes(await post("/api/transactions", { ...form, amount: Number(form.amount) }))); }}>
         <Label text="Account"><input {...text("account_id")} maxLength={14} /></Label>
         <Label text="Amount, $"><input {...text("amount")} type="number" min={0.01} step="any" /></Label>
         <Label text="Merchant"><input {...text("merchant")} maxLength={120} /></Label>
         <Label text="Category"><select className="field" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{["groceries", "dining", "shopping", "electronics", "travel", "gift_cards", "crypto", "cash"].map((c) => <option key={c} value={c}>{c.replace("_", " ")}</option>)}</select></Label>
         <Label text="Country"><input {...text("country")} pattern="[A-Z]{2}" maxLength={2} /></Label>
-        <label className="flex items-center gap-2 self-end pb-1.5"><input type="checkbox" checked={form.new_device} onChange={(e) => setForm({ ...form, new_device: e.target.checked })} />New device</label>
-        <div className="col-span-full"><button className="btn" disabled={busy}>Score</button></div>
+        <label className="flex items-center gap-2 min-h-10 self-end"><input type="checkbox" checked={form.new_device} onChange={(e) => setForm({ ...form, new_device: e.target.checked })} />New device</label>
+        <div className="col-span-full"><button className="btn btn-primary" disabled={busy}>Score</button></div>
       </form>
-      <div className="mt-3" aria-live="polite"><ErrorNote error={error} />
-        {res && <><p className="mb-2 font-medium"><span className={res.decision === "block" ? "text-bad" : res.decision === "review" ? "text-warn" : "text-ok"}>{{ block: "Block", review: "Review", allow: "Allow" }[res.decision]}</span>, score {res.score.toFixed(2)}, version {res.policy_version}</p><Drivers items={res.contributions} /></>}</div>
+      <div aria-live="polite">{error && <div className="mt-4"><ErrorNote error={error} /></div>}
+        {res && (
+          <div className="enter well mt-5">
+            <div className="mb-4 flex items-center gap-4"><Ring value={res.score} text={res.score.toFixed(2)} tone={tone} /><div><div className="text-xl font-semibold">{{ block: "Block", review: "Review", allow: "Allow" }[res.decision]}</div><div className="text-sm text-mute">Policy version {res.policy_version}</div></div></div>
+            <Drivers items={res.contributions} />
+          </div>
+        )}</div>
     </Section>
   );
 }

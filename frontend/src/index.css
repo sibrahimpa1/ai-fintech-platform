@@ -1,93 +1,110 @@
 @import "tailwindcss";
-@import "@fontsource/ibm-plex-sans-condensed/latin-400.css";
-@import "@fontsource/ibm-plex-sans-condensed/latin-500.css";
-@import "@fontsource/ibm-plex-sans-condensed/latin-600.css";
-@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource-variable/geist/index.css";
 
 @theme {
-  --font-sans: "IBM Plex Sans Condensed", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --text-*: initial;
-  --text-sm: 12px;
-  --text-sm--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 19px;
   --text-base: 14px;
-  --text-base--line-height: 20px;
+  --text-base--line-height: 21px;
   --text-lg: 16px;
   --text-lg--line-height: 24px;
   --text-xl: 20px;
   --text-xl--line-height: 28px;
-  --radius-*: initial;
+  --text-2xl: 28px;
+  --text-2xl--line-height: 34px;
+  --text-3xl: 34px;
+  --text-3xl--line-height: 40px;
   --color-*: initial;
-  --color-sheet: #f8faf4;
-  --color-page: #edf2e7;
-  --color-band: #dfe9d7;
-  --color-ink: #1d221d;
-  --color-mute: #4a5649;
-  --color-rule: #c0ccb8;
-  --color-edge: #74816f;
-  --color-mark: #ffd42e;
-  --color-mark-soft: #ffeb9c;
-  --color-ok: #1a653e;
-  --color-warn: #8a4300;
-  --color-bad: #a92318;
-  --color-ok-soft: #c9e3cd;
-  --color-warn-soft: #ffe0a6;
-  --color-bad-soft: #f6cfc6;
+  --color-white: #fff;
+  --color-canvas: #f1f6f3;
+  --color-card: #fff;
+  --color-well: #f5f9f7;
+  --color-ink: #10201a;
+  --color-mute: #56645d;
+  --color-line: #e2eae6;
+  --color-edge: #c9d6cf;
+  --color-accent: #047857;
+  --color-accent-2: #10b981;
+  --color-soft: #e6f4ee;
+  --color-good: #047857;
+  --color-good-soft: #e3f6ed;
+  --color-warn: #92540a;
+  --color-warn-soft: #fdf3e0;
+  --color-bad: #be123c;
+  --color-bad-soft: #fdecef;
+  --radius-card: 20px;
+  --shadow-card: 0 1px 2px rgb(10 40 30 / 0.04), 0 14px 34px -18px rgb(10 40 30 / 0.16);
+  --shadow-pop: 0 24px 60px -20px rgb(6 40 31 / 0.4);
 }
 
-/* The dark side of the desk: queue, lists and the command bar. */
-.night {
-  --color-sheet: #2c332b;
-  --color-page: #1d221d;
-  --color-band: #262c25;
-  --color-ink: #f0f4ea;
-  --color-mute: #aab6a4;
-  --color-rule: #343c33;
-  --color-edge: #7f8c7a;
-  --color-ok: #8bd8a6;
-  --color-warn: #ffb45e;
-  --color-bad: #ff9c8f;
-  --color-bad-soft: #4a2521;
-  background: var(--color-page);
-  color: var(--color-ink);
-  color-scheme: dark;
-}
-/* Marked with the highlighter: the open row, cited evidence, the main action. */
-.marked {
-  --color-ink: #1d221d;
-  --color-mute: #3d4520;
-  --color-ok: #1d221d;
-  --color-warn: #1d221d;
-  --color-bad: #8c1a10;
-  background: var(--color-mark);
-  color: var(--color-ink);
+:root {
+  /* `fill` may carry white text at both ends, `coin` only icons. */
+  --fill: linear-gradient(135deg, #047857, #06825f);
+  --coin: linear-gradient(135deg, #047857, #10b981);
+  --night: radial-gradient(18rem 14rem at 0 0, rgb(16 185 129 / 0.2), transparent 70%), radial-gradient(18rem 16rem at 100% 100%, rgb(14 165 164 / 0.22), transparent 70%), linear-gradient(180deg, #06281f, #0a3230);
 }
 
-html, body, #root { height: 100%; }
-body { @apply bg-page text-base text-ink antialiased; font-variant-numeric: tabular-nums; }
-button, [role="button"], summary, select { cursor: pointer; }
-button:disabled { cursor: not-allowed; }
-:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; box-shadow: 0 0 0 5px var(--color-mark); }
-h1, h2, h3 { font-weight: 600; }
-
-@utility btn { @apply inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap bg-rule px-3 font-medium text-ink hover:bg-edge hover:text-page disabled:bg-transparent disabled:font-normal disabled:text-mute disabled:outline disabled:-outline-offset-1 disabled:outline-dashed disabled:outline-edge disabled:hover:bg-transparent disabled:hover:text-mute; }
-@utility btn-primary { @apply bg-mark text-[#1d221d] hover:bg-ink hover:text-mark; }
-@utility link { @apply text-ink underline decoration-edge underline-offset-2 hover:bg-mark hover:text-[#1d221d]; }
-@utility field { @apply h-8 w-full min-w-0 border-b-2 border-edge bg-sheet px-2 placeholder:text-mute; }
-@utility area { @apply w-full border-b-2 border-edge bg-sheet px-2 py-1.5 placeholder:text-mute; }
-@utility cell { @apply px-3 py-1.5 align-top; }
-/* Ledger banding instead of rules and boxes. */
-@utility bands { & > *:nth-child(odd) { background-color: var(--color-band); } }
-@utility nobands { & > * { background-color: transparent !important; } }
-
-tbody > tr:nth-child(odd) { background: var(--color-band); }
-table { border-collapse: collapse; }
-th { @apply px-3 py-1.5 text-left text-sm font-medium text-mute; }
-input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--color-ink); }
-input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; flex: none; }
-
-@media (max-width: 767px) {
-  .btn, .field { height: 40px; }
-  input, select, textarea { font-size: 16px; }
+@layer base {
+  body {
+    @apply min-h-dvh text-base text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+    background: radial-gradient(1100px 520px at 12% -8%, rgb(4 120 87 / 0.1), transparent 62%), radial-gradient(900px 480px at 100% 0, rgb(16 185 129 / 0.11), transparent 58%), var(--color-canvas);
+    background-attachment: fixed;
+  }
+  button, [role="button"], summary, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+  h1 { @apply text-2xl; letter-spacing: -0.03em; }
+  h2 { @apply text-lg; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 8px; }
+  input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent); }
+  input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: none; }
+  ::selection { background: rgb(16 185 129 / 0.25); }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+@layer components {
+  .card { @apply min-w-0 rounded-card border border-line bg-card p-6 shadow-card max-sm:p-4.5; }
+  .flush { @apply overflow-hidden p-0; }
+  .card-head { @apply mb-4 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2; }
+  .flush > .card-head { @apply mb-0 border-b border-line px-6 py-4 max-sm:px-4.5; }
+  .well { @apply rounded-[14px] border border-line bg-well p-4; }
+  .hero { @apply relative overflow-hidden rounded-card p-6 text-white; background: radial-gradient(70% 90% at 100% 0, rgb(16 185 129 / 0.22), transparent 60%), linear-gradient(145deg, #035a42, #047857 65%, #06825f); box-shadow: 0 28px 50px -30px var(--color-accent); }
+  .night { background: var(--night); color: #eaf4ef; }
+
+  .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-edge bg-card px-4 font-medium whitespace-nowrap text-ink transition duration-150 hover:bg-well active:translate-y-px disabled:pointer-events-none disabled:opacity-50; }
+  .btn-primary { @apply border-0 text-white; background: var(--fill); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 10px 20px -12px var(--color-accent); }
+  .btn-primary:hover { background: #035a42; }
+  .btn-sm { @apply min-h-9 rounded-[10px] px-3 text-sm; }
+  .btn-icon { @apply size-10 shrink-0 px-0; }
+  .link { @apply font-medium text-accent underline-offset-4 hover:underline; }
+  .field { @apply min-h-10 w-full min-w-0 rounded-xl border border-edge bg-card px-3 transition placeholder:text-mute hover:border-accent/50 disabled:bg-well disabled:text-mute; }
+  textarea.field { @apply py-2; }
+  select.field { @apply appearance-none pr-9; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356645d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 18px; }
+  .badge { @apply inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap; }
+  .chip { @apply inline-flex items-center gap-2 rounded-full border border-accent/20 bg-soft py-[3px] pr-3.5 pl-[3px] text-sm font-semibold; }
+  .coin { @apply grid shrink-0 place-items-center rounded-full text-white; background: var(--coin); }
+  .avatar { @apply grid size-9 shrink-0 place-items-center rounded-full bg-soft text-xs font-semibold text-accent; }
+  .rows > * { @apply border-b border-line; }
+  .rows > *:last-child { @apply border-b-0; }
+
+  .table { @apply w-full border-collapse; }
+  .table th { @apply border-b border-line px-4 py-3 text-left text-xs font-medium whitespace-nowrap text-mute; }
+  .table td { @apply border-b border-line px-4 py-3.5 align-middle; }
+  .table tr > :first-child { @apply pl-6 max-sm:pl-4.5; }
+  .table tr > :last-child { @apply pr-6 max-sm:pr-4.5; }
+  .table tbody tr { @apply transition-colors hover:bg-well; }
+  .table tbody tr:last-child > * { @apply border-b-0; }
+  .table .r { @apply text-right; }
+
+  .enter { animation: enter 0.2s ease-out; }
+}
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 767px) { input, select, textarea { font-size: 16px !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

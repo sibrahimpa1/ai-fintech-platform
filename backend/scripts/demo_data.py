@@ -30,6 +30,7 @@ import numpy as np  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from app import authority, clock, evidence, lending, models, networks  # noqa: E402
+from app.api import metrics  # noqa: E402
 from app.bank import service  # noqa: E402
 from app.bank.seed import DEMO_USERS, seed_all  # noqa: E402
 from app.config import BACKEND_DIR, get_settings  # noqa: E402
@@ -125,6 +126,12 @@ def constants() -> dict:
     }
 
 
+def daily_flow(db) -> dict:
+    """What customers received and spent each day, in cents."""
+    flow = {d["date"]: [round(d["money_in"] * 100), round(d["money_out"] * 100)] for d in metrics.cash_flow(db, 120)}
+    return {d: v for d, v in flow.items() if any(v)}
+
+
 def core(db) -> tuple[dict, dict, dict]:
     """What the queue needs at once, and the details of open and of closed cases, fetched when one is opened."""
     every = lambda m: db.execute(select(m)).scalars().all()  # noqa: E731
@@ -158,7 +165,7 @@ def core(db) -> tuple[dict, dict, dict]:
                  for a in every(models.Approval)]
     head = db.execute(select(models.AuditEvent).order_by(models.AuditEvent.seq.desc()).limit(1)).scalar_one()
     out = {
-        "constants": constants(), "citations": {},
+        "constants": constants(), "citations": {}, "flow": daily_flow(db),
         "users": [{"email": u.email, "name": u.name, "role": u.role, "active": u.active} for u in every(models.User)],
         "customers": table(customers, "id", "name", "ssn_last4", "state", "credit_score", "annual_income", "monthly_debt",
                            "employment_months", "employer", "risk_rating", "pep", "customer_since", "shared"),

@@ -1,8 +1,9 @@
+import { FileText, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { put, type Approval } from "../api";
 import { useAuth } from "../auth";
 import { useAction } from "../hooks";
-import { ErrorNote, Mark, Section } from "./ui";
+import { Badge, ErrorNote, Mark, Sample, Section } from "./ui";
 
 /** The text to be filed, claim by claim, next to the evidence each claim rests on. */
 export default function Narrative({ approval, onChange }: { approval: Approval; onChange: () => void }) {
@@ -22,46 +23,46 @@ export default function Narrative({ approval, onChange }: { approval: Approval; 
     onChange();
   });
   const aside = edit
-    ? <span className="flex gap-2"><button className="btn" onClick={() => { setEdit(null); setActive(null); clear(); }}>Cancel</button><button className="btn" disabled={busy} onClick={save}>Save</button></span>
-    : editable && <button className="btn" onClick={() => { setEdit(draft.claims.map(({ text, evidence }) => ({ text, evidence }))); setActive(0); }}>Edit</button>;
+    ? <><button className="btn btn-sm" onClick={() => { setEdit(null); setActive(null); clear(); }}>Cancel</button><button className="btn btn-sm btn-primary" disabled={busy} onClick={save}>Save</button></>
+    : editable && <button className="btn btn-sm" onClick={() => { setEdit(draft.claims.map(({ text, evidence }) => ({ text, evidence }))); setActive(0); }}><Pencil className="size-3.5" aria-hidden />Edit</button>;
 
   return (
-    <Section title={`${draft.kind === "sar" ? "Narrative" : "Notice reasons"}${__DEMO__ ? ", sample text" : ""}`} aside={aside}>
+    <Section title={draft.kind === "sar" ? "Narrative" : "Notice reasons"} icon={FileText} aside={<><Sample />{!edit && <Badge tone={draft.unsupported ? "bad" : "good"}>{draft.unsupported ? `${draft.unsupported} without evidence` : "Every claim has evidence"}</Badge>}{aside}</>}>
       <ErrorNote error={error} />
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,260px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
-        <ol className="space-y-1">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+        <ol className="grid content-start gap-2">
           {claims.map((c, i) => {
-            const issues = edit ? [] : draft.claims[i].issues;
+            const issues = edit ? [] : draft.claims[i].issues, on = active === i;
             return (
-              <li key={i} className={` p-2 ${active === i ? "marked" : ""}`}>
+              <li key={i} className={`rounded-[14px] border transition ${on ? "border-accent/50 bg-soft" : issues.length ? "border-bad/30 bg-bad-soft/50" : "border-line hover:border-accent/30"}`}>
                 {edit ? (
-                  <div className="space-y-1">
-                    <textarea aria-label={`Claim ${i + 1}`} className="area" rows={3} maxLength={2000} value={c.text} onFocus={() => setActive(i)} onChange={(e) => change(i, { text: e.target.value })} />
-                    <span className="flex justify-between text-sm text-mute">{c.evidence.join(", ") || "No evidence"}<button className="link" onClick={() => { setEdit(edit.filter((_, j) => j !== i)); setActive(null); }}>Remove</button></span>
+                  <div className="grid gap-2 p-3">
+                    <textarea aria-label={`Claim ${i + 1}`} className="field" rows={3} maxLength={2000} value={c.text} onFocus={() => setActive(i)} onChange={(e) => change(i, { text: e.target.value })} />
+                    <span className="flex items-center justify-between gap-3 text-xs text-mute">{c.evidence.join(", ") || "No evidence"}<button className="link" onClick={() => { setEdit(edit.filter((_, j) => j !== i)); setActive(null); }}>Remove</button></span>
                   </div>
                 ) : (
-                  <button className="block w-full text-left" aria-pressed={active === i} onClick={() => setActive(active === i ? null : i)}>
-                    {draft.claims[i].code && <span className="mr-2 font-mono text-sm">{draft.claims[i].code}</span>}
-                    {c.text} <span className="whitespace-nowrap font-mono text-sm text-ink">{c.evidence.slice(0, 4).join(" ")}{c.evidence.length > 4 && ` +${c.evidence.length - 4}`}</span>
+                  <button className="block w-full rounded-[14px] p-3.5 text-left leading-6" aria-pressed={on} onClick={() => setActive(on ? null : i)}>
+                    {draft.claims[i].code && <span className="badge mr-2 bg-ink/6 text-mute">{draft.claims[i].code}</span>}{c.text}
+                    <span className="mt-1.5 flex flex-wrap gap-1">{c.evidence.slice(0, 5).map((e) => <span key={e} className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${on ? "bg-accent text-white" : "bg-soft text-accent"}`}>{e}</span>)}{c.evidence.length > 5 && <span className="py-0.5 text-xs text-mute">+{c.evidence.length - 5}</span>}</span>
                   </button>
                 )}
-                {issues.map((x) => <span key={x} className="mt-1 flex gap-1.5 text-bad"><Mark status="fail" />{x}</span>)}
+                {issues.map((x) => <span key={x} className="flex items-center gap-2 px-3.5 pb-3 text-sm text-bad"><Mark status="fail" />{x}</span>)}
               </li>
             );
           })}
-          {edit && <li className="p-2"><button className="btn" onClick={() => { setEdit([...edit, { text: "", evidence: [] }]); setActive(edit.length); }}>Add claim</button></li>}
+          {edit && <li><button className="btn btn-sm" onClick={() => { setEdit([...edit, { text: "", evidence: [] }]); setActive(edit.length); }}><Plus className="size-4" aria-hidden />Add claim</button></li>}
         </ol>
-        <div>
-          <h3 className="mb-1 text-sm text-mute">Evidence</h3>
-          <ul tabIndex={0} aria-label="Evidence" className="max-h-[420px] overflow-y-auto border-t border-rule">
+        <div className="well h-fit p-0">
+          <h3 className="border-b border-line px-4 py-3 text-sm">Evidence</h3>
+          <ul tabIndex={0} aria-label="Evidence" className="max-h-[460px] overflow-y-auto p-2">
             {draft.evidence.map((e) => {
               const on = cited?.has(e.id);
-              const inner = <><span className="w-7 shrink-0 font-mono text-sm text-ink">{e.id}</span><span className="min-w-0 break-words text-sm"><span className="font-medium">{e.label}</span><br />{e.value}</span></>;
+              const inner = <><span className={`mt-0.5 grid h-6 min-w-8 shrink-0 place-items-center rounded-md px-1 text-xs font-semibold transition ${on ? "bg-accent text-white" : "bg-soft text-accent"}`}>{e.id}</span><span className="min-w-0 text-sm break-words"><span className="font-medium">{e.label}</span><span className="block text-xs text-mute">{e.value}</span></span></>;
               return (
-                <li key={e.id} className={` ${on ? "marked" : cited ? "opacity-60" : ""}`}>
+                <li key={e.id} className={`rounded-xl transition ${on ? "bg-card shadow-card" : ""}`}>
                   {edit && active != null && edit[active]
-                    ? <label className="flex gap-2 p-1.5"><input type="checkbox" checked={!!on} onChange={() => change(active, { evidence: on ? edit[active].evidence.filter((x) => x !== e.id) : [...edit[active].evidence, e.id] })} />{inner}</label>
-                    : <div className="flex gap-2 p-1.5">{inner}</div>}
+                    ? <label className="flex gap-2.5 p-2"><input type="checkbox" className="mt-1" checked={!!on} onChange={() => change(active, { evidence: on ? edit[active].evidence.filter((x) => x !== e.id) : [...edit[active].evidence, e.id] })} />{inner}</label>
+                    : <div className="flex gap-2.5 p-2">{inner}</div>}
                 </li>
               );
             })}

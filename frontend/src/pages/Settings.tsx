@@ -1,26 +1,26 @@
-import { useMemo, useState } from "react";
+import { ArrowRight, ChevronDown, FileSearch, KeyRound, ListOrdered, Search, ShieldCheck, SlidersHorizontal, Target, UserRoundCheck } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, del, post, put } from "../api";
 import { useAuth } from "../auth";
-import { Empty, ErrorNote, Facts, Label, Loading, Mark, Section, Tabs, useToast } from "../components/ui";
-import { day, KIND, num, pct, person, usd, when } from "../format";
+import { Badge, Empty, ErrorNote, initials, Label, Loading, PageHead, Section, Tabs, useToast } from "../components/ui";
+import { num, pct, person, usd, when } from "../format";
 import { useAction, useApi, useDebounced } from "../hooks";
 
-type Tab = "authority" | "audit" | "quality" | "activity";
+type Tab = "authority" | "audit" | "quality";
 
 export default function Settings() {
   const { can } = useAuth();
   const { tab: param } = useParams();
   const navigate = useNavigate();
-  const items: [Tab, string][] = [["authority", "Authority"], ["audit", "Audit"], ["quality", "Models"], ["activity", "Activity"]];
+  const items: [Tab, string][] = [["authority", "Authority"], ["audit", "Audit"], ["quality", "Models"]];
   const tab = items.find(([t]) => t === param)?.[0] ?? "authority";
   return (
-    <div className="mx-auto max-w-[1120px] px-4 py-5 lg:px-6">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl">Settings</h1><Tabs<Tab> label="Section" value={tab} items={items} onChange={(t) => navigate(`/settings/${t}`)} /></div>
+    <div className="grid gap-5">
+      <PageHead title="Settings"><Tabs<Tab> label="Section" value={tab} items={items} onChange={(t) => navigate(`/settings/${t}`)} /></PageHead>
       {tab === "authority" && <Authority />}
-      {tab === "audit" && (can("audit:read") ? <Audit /> : <Empty>Only admins and auditors can read the audit log</Empty>)}
+      {tab === "audit" && (can("audit:read") ? <Audit /> : <div className="card"><Empty icon={ShieldCheck}>Only admins and auditors can read the audit log</Empty></div>)}
       {tab === "quality" && <Quality />}
-      {tab === "activity" && <Activity />}
     </div>
   );
 }
@@ -38,23 +38,31 @@ function Authority() {
   const { busy, error: failed, run } = useAction();
   const toast = useToast();
   if (error) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <Loading />;
+  if (!data) return <Loading lines={9} />;
   const own = data.grants.filter((g) => !g.from), lent = data.grants.filter((g) => g.from);
   const mine = own.filter((g) => g.user_email === user?.email);
   return (
     <>
-      <Section title="Who can sign">
-        <div className="overflow-x-auto"><table className="w-full"><thead><tr><th>Authority</th><th>People</th></tr></thead><tbody>
-          {Object.entries(data.labels).map(([key, label]) => (
-            <tr key={key}><td className="cell font-medium">{label}</td><td className="cell">{own.filter((g) => g.authority === key).map((g) => <div key={g.id}>{g.user_name} <span className="text-mute">{limitText(g)}</span></div>)}{!own.some((g) => g.authority === key) && <span className="text-mute">Nobody</span>}</td></tr>
-          ))}</tbody></table></div>
-      </Section>
-      <Section title="Delegations">
+      <section aria-label="Who can sign" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {Object.entries(data.labels).map(([key, label]) => {
+          const holders = own.filter((g) => g.authority === key);
+          return (
+            <div key={key} className="card p-5!">
+              <h2 className="mb-3 flex items-center gap-2.5 text-base"><span className="grid size-8 place-items-center rounded-[10px] bg-soft text-accent"><KeyRound className="size-4" aria-hidden /></span>{label}</h2>
+              <ul className="grid gap-2.5">{holders.map((g) => <li key={g.id} className="flex items-center gap-2.5"><span className="avatar size-8">{initials(g.user_name)}</span><span className="min-w-0 flex-1 truncate">{g.user_name}</span>{limitText(g) && <Badge tone={g.limit == null ? "accent" : "mute"}>{limitText(g)}</Badge>}</li>)}
+                {!holders.length && <li className="text-mute">Nobody</li>}</ul>
+            </div>
+          );
+        })}
+      </section>
+      <Section title="Delegations" icon={UserRoundCheck}>
         <ErrorNote error={failed} />
         {!lent.length && <p className="text-mute">None active</p>}
-        {lent.length > 0 && <ul className="bands">{lent.map((g) => (
-          <li key={g.id} className="px-2 flex items-start justify-between gap-3  py-2"><span>{g.user_name} signs as {g.label} for {g.from} <span className="text-mute">{limitText(g)}, until {when(g.expires_at)}{g.reason && `. ${g.reason}`}</span></span>
-            {(g.from_email === user?.email || (can("authority:manage") && can("approvals:decide"))) && <button className="link" disabled={busy} onClick={() => run(async () => { await del(`/api/authority/delegations/${g.id}`); await reload(); toast("Delegation ended"); })}>End</button>}</li>
+        {lent.length > 0 && <ul className="grid gap-2.5">{lent.map((g) => (
+          <li key={g.id} className="well flex flex-wrap items-center gap-3 p-3">
+            <span className="flex items-center gap-2 font-medium"><span className="avatar size-8">{initials(g.from!)}</span>{g.from}<ArrowRight className="size-4 text-mute" aria-label="to" /><span className="avatar size-8">{initials(g.user_name)}</span>{g.user_name}</span>
+            <span className="min-w-0 flex-1 basis-52 text-sm text-mute">{g.label}{limitText(g) && `, ${limitText(g)}`}, until {when(g.expires_at)}{g.reason && `. ${g.reason}`}</span>
+            {(g.from_email === user?.email || (can("authority:manage") && can("approvals:decide"))) && <button className="btn btn-sm" disabled={busy} onClick={() => run(async () => { await del(`/api/authority/delegations/${g.id}`); await reload(); toast("Delegation ended"); })}>End</button>}</li>
         ))}</ul>}
         {mine.length > 0 && <Delegate grants={mine} data={data} reload={reload} />}
       </Section>
@@ -77,7 +85,7 @@ function Delegate({ grants, data, reload }: { grants: Grant[]; data: AuthorityDa
     toast("Delegated", () => void del(`/api/authority/delegations/${g.id}`).then(reload));
   });
   return (
-    <form className="mt-4 grid grid-cols-2 items-end gap-3 md:grid-cols-6" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form className="mt-5 grid grid-cols-2 items-end gap-3 border-t border-line pt-5 xl:grid-cols-6" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Label text="Authority"><select className="field" value={grant.id} onChange={(e) => setForm({ ...form, grant_id: e.target.value, limit: "" })}>{grants.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}</select></Label>
       <Label text="To"><select className="field" value={form.to_email} onChange={(e) => setForm({ ...form, to_email: e.target.value })}>{people.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}</select></Label>
       <Label text="Business days"><input className="field" type="number" min={1} max={data.max_days} required value={form.days} onChange={(e) => setForm({ ...form, days: +e.target.value })} /></Label>
@@ -96,7 +104,7 @@ function SetLimit({ data, reload }: { data: AuthorityData; reload: () => Promise
   const people = data.signers.filter((s) => s.email !== user?.email);
   const [form, setForm] = useState({ user_email: people[0]?.email ?? "", authority: "payments_approver", limit: "" });
   return (
-    <Section title="Change a limit">
+    <Section title="Change a limit" icon={SlidersHorizontal}>
       <form className="grid grid-cols-2 items-end gap-3 md:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void run(async () => { await put("/api/authority/grants", { ...form, limit: form.limit ? Number(form.limit) : null }); await reload(); toast("Saved"); }); }}>
         <Label text="Person"><select className="field" value={form.user_email} onChange={(e) => setForm({ ...form, user_email: e.target.value })}>{people.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}</select></Label>
         <Label text="Authority"><select className="field" value={form.authority} onChange={(e) => setForm({ ...form, authority: e.target.value })}>{Object.entries(data.labels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Label>
@@ -126,27 +134,28 @@ function Audit() {
   const events = useMemo(() => { const last = first?.at(-1)?.seq ?? 0; return [...(first ?? []), ...older.filter((e) => e.seq < last)]; }, [first, older]);
   const more = () => run(async () => { const r = await api<{ events: AuditEvent[] }>(`${base}&before=${events.at(-1)!.seq}`); setOlder((o) => [...o, ...r.events]); });
   return (
-    <>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <input type="search" className="field max-w-72" placeholder="Action, person or record" aria-label="Search the audit log" value={q} onChange={(e) => { setQ(e.target.value); setOlder([]); }} />
-        <button className="btn" disabled={busy} onClick={() => run(async () => { setResult(await api("/api/audit/verify")); await reload(); })}>Verify</button>
-        <span aria-live="polite">{result && <span className={`flex gap-2 ${result.valid ? "text-ok" : "text-bad"}`}><Mark status={result.valid ? "ok" : "fail"} />{result.valid ? `${num(result.checked)} events intact` : `Broken: ${result.problem}`}</span>}</span>
+    <section className="card flush" aria-label="Audit log">
+      <div className="card-head">
+        <label className="relative w-full sm:w-80"><Search className="absolute top-2.5 left-3 size-4.5 text-mute" aria-hidden /><input type="search" className="field pl-10" placeholder="Action, person or record" aria-label="Search the audit log" value={q} onChange={(e) => { setQ(e.target.value); setOlder([]); }} /></label>
+        <span aria-live="polite" className="ml-auto max-sm:ml-0">{result && <Badge tone={result.valid ? "good" : "bad"}>{result.valid ? `${num(result.checked)} events intact` : `Broken: ${result.problem}`}</Badge>}</span>
+        <button className="btn btn-primary" disabled={busy} onClick={() => run(async () => { setResult(await api("/api/audit/verify")); await reload(); })}><ShieldCheck className="size-4" aria-hidden />Verify</button>
       </div>
-      <ErrorNote error={error ?? failed} />
-      {!first ? <Loading /> : !events.length ? <Empty>No event matches</Empty> : (
-        <ul className="bands">{events.map((e) => (
-          <li key={e.seq} className=""><details>
-            <summary className="grid list-none grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-2 py-2 hover:bg-rule sm:grid-cols-[52px_110px_90px_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
-              <span className="text-mute max-sm:hidden">{e.seq}</span><span className="text-mute max-sm:order-3">{when(e.ts)}</span><span className="max-sm:order-4 max-sm:text-right">{person(e.actor)}</span>
-              <span className="min-w-0 break-words">{ACTION[e.action] ?? e.action.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase())} <span className="font-mono text-sm text-mute">{e.resource_id}</span></span>
-              <span className={e.outcome === "success" ? "" : "text-bad"}>{e.outcome === "success" ? "" : e.outcome}</span>
+      {(error ?? failed) && <div className="p-4"><ErrorNote error={error ?? failed} /></div>}
+      {!first ? <div className="h-96" role="status" aria-label="Loading" /> : !events.length ? <Empty icon={Search}>No event matches</Empty> : (
+        <ul className="rows">{events.map((e) => (
+          <li key={e.seq}><details className="group">
+            <summary className="flex items-center gap-3.5 px-6 py-3 transition hover:bg-well -outline-offset-2 max-sm:px-4.5">
+              <span className="avatar">{initials(person(e.actor))}</span>
+              <span className="min-w-0 flex-1"><span className="block font-medium break-words">{ACTION[e.action] ?? e.action.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase())}</span><span className="block text-xs break-words text-mute">{person(e.actor)}{e.resource_id && `, ${e.resource_id}`}</span></span>
+              {e.outcome !== "success" && <Badge tone="bad">{e.outcome}</Badge>}
+              <span className="text-right text-xs text-mute"><span className="block whitespace-nowrap">{when(e.ts)}</span>{e.seq}</span><ChevronDown className="size-4 shrink-0 text-mute transition group-open:rotate-180" aria-hidden />
             </summary>
-            <pre className="mb-3 overflow-x-auto whitespace-pre-wrap break-all bg-band p-3 font-mono text-sm">{JSON.stringify({ ...e.details, ip: e.ip, hash: e.hash }, null, 1)}</pre>
+            <pre className="mx-6 mb-4 overflow-x-auto rounded-[14px] border border-line bg-well p-4 font-sans text-sm break-all whitespace-pre-wrap max-sm:mx-4.5">{JSON.stringify({ ...e.details, ip: e.ip, hash: e.hash }, null, 1)}</pre>
           </details></li>
         ))}</ul>
       )}
-      {(first?.length ?? 0) >= 60 && <button className="btn mt-4" disabled={busy || events.at(-1)?.seq === 1} onClick={more}>Older</button>}
-    </>
+      {(first?.length ?? 0) >= 60 && <div className="border-t border-line p-4 text-center"><button className="btn btn-sm" disabled={busy || events.at(-1)?.seq === 1} onClick={more}>Older</button></div>}
+    </section>
   );
 }
 
@@ -163,54 +172,40 @@ const METHOD: Record<string, string> = { bm25: "Keyword", dense: "Vector", hybri
 function Quality() {
   const { data, error, reload } = useApi<Models>("/api/metrics/models");
   if (error) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <Loading />;
+  if (!data) return <Loading lines={9} />;
   const { rag, fraud: f } = data, max = f.feature_importance[0].importance;
-  const row = (name: string, a: string, b: string) => <tr key={name}><td className="cell">{name}</td><td className="cell text-right font-medium">{a}</td><td className="cell text-right">{b}</td></tr>;
   return (
-    <div className="grid gap-x-10 md:grid-cols-2">
-      <div>
-        <Section title="Fraud model" aside={<span className="text-sm text-mute">{num(f.test_rows)} test transactions</span>}>
-          <table className="w-full"><thead><tr><th /><th className="!text-right">Model</th><th className="!text-right">Rules</th></tr></thead><tbody>
-            {row("PR-AUC", f.model.pr_auc.toFixed(3), f.rules_baseline.pr_auc.toFixed(3))}{row("ROC-AUC", f.model.roc_auc.toFixed(3), f.rules_baseline.roc_auc.toFixed(3))}
-            {row("Precision", pct(f.model.at_alert_threshold.precision, 0), pct(f.rules_baseline.at_0_5.precision, 0))}{row("Recall", pct(f.model.at_alert_threshold.recall, 0), pct(f.rules_baseline.at_0_5.recall, 0))}
-          </tbody></table>
+    <div className="grid items-start gap-5 xl:grid-cols-2">
+      <Section title="Fraud model" icon={Target} aside={<Badge>{num(f.test_rows)} test transactions</Badge>}>
+        <ul className="grid gap-5">
+          <Versus name="PR-AUC" a={f.model.pr_auc} b={f.rules_baseline.pr_auc} show={(n) => n.toFixed(3)} />
+          <Versus name="ROC-AUC" a={f.model.roc_auc} b={f.rules_baseline.roc_auc} show={(n) => n.toFixed(3)} />
+          <Versus name="Precision" a={f.model.at_alert_threshold.precision} b={f.rules_baseline.at_0_5.precision} show={(n) => pct(n, 0)} />
+          <Versus name="Recall" a={f.model.at_alert_threshold.recall} b={f.rules_baseline.at_0_5.recall} show={(n) => pct(n, 0)} />
+        </ul>
+      </Section>
+      <Section title="What drives the score" icon={ListOrdered}>
+        <ul className="grid gap-3">{f.feature_importance.map((x) => <Bar key={x.feature} text={x.label} share={x.importance / max} value={pct(x.importance, 0)} />)}</ul>
+      </Section>
+      {rag && <>
+        <Section title="Document answers" icon={ShieldCheck} aside={<Badge>{rag.answers.questions} test questions, offline</Badge>}>
+          <dl className="grid grid-cols-2 gap-3">{([["Every key fact present", "answer_accuracy"], ["Citation points to the right document", "citation_precision"], ["Unanswerable questions declined", "abstain_unanswerable"], ["Answerable questions declined", "false_refusal_rate"]] as const).map(([t, k]) =>
+            <div key={k} className="well flex flex-col justify-between gap-2"><dt className="text-sm text-mute">{t}</dt><dd className="text-2xl font-semibold tracking-tight">{pct(rag.answers[k])}</dd></div>)}</dl>
         </Section>
-        <Section title="What drives the score">
-          <ul className="space-y-1.5">{f.feature_importance.map((x) => <li key={x.feature} className="grid grid-cols-[minmax(0,1fr)_100px_40px] items-center gap-3"><span>{x.label}</span><span aria-hidden className="h-3 bg-band"><span className="block h-full bg-ink" style={{ width: `${(x.importance / max) * 100}%` }} /></span><span className="text-right text-sm">{pct(x.importance, 0)}</span></li>)}</ul>
+        <Section flush title="Passage search" icon={FileSearch}>
+          <div className="overflow-x-auto"><table className="table"><thead><tr><th>Method</th><th className="r">Top 1</th><th className="r">Top 5</th><th className="r">MRR</th></tr></thead><tbody>{Object.entries(rag.retrieval).map(([k, m]) => <tr key={k}><td className="font-medium">{METHOD[k] ?? k}</td><td className="r">{pct(m["passage_hit@1"])}</td><td className="r">{pct(m["passage_hit@5"])}</td><td className="r">{m.mrr.toFixed(3)}</td></tr>)}</tbody></table></div>
         </Section>
-      </div>
-      {rag && <div>
-        <Section title="Document answers" aside={<span className="text-sm text-mute">{rag.answers.questions} test questions, offline</span>}>
-          <table className="w-full"><tbody>{([["Every key fact present", "answer_accuracy"], ["Citation points to the right document", "citation_precision"], ["Unanswerable questions declined", "abstain_unanswerable"], ["Answerable questions declined", "false_refusal_rate"]] as const).map(([t, k]) => <tr key={k}><td className="cell">{t}</td><td className="cell text-right font-medium">{pct(rag.answers[k])}</td></tr>)}</tbody></table>
-        </Section>
-        <Section title="Passage search">
-          <div className="overflow-x-auto"><table className="w-full"><thead><tr><th>Method</th><th className="!text-right">Top 1</th><th className="!text-right">Top 5</th><th className="!text-right">MRR</th></tr></thead><tbody>{Object.entries(rag.retrieval).map(([k, m]) => <tr key={k}><td className="cell">{METHOD[k] ?? k}</td><td className="cell text-right">{pct(m["passage_hit@1"])}</td><td className="cell text-right">{pct(m["passage_hit@5"])}</td><td className="cell text-right">{m.mrr.toFixed(3)}</td></tr>)}</tbody></table></div>
-        </Section>
-      </div>}
+      </>}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- activity
-
-interface Overview { kpis: M; runs_by_day: ({ date: string } & Record<string, number | string>)[]; outcomes: { workflow: string; outcome: string; count: number }[] }
-
-function Activity() {
-  const { data, error, reload } = useApi<Overview>("/api/metrics/overview");
-  if (error) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <Loading />;
-  const k = data.kpis;
-  const days = data.runs_by_day.map((d) => ({ date: d.date, n: Object.keys(KIND).reduce((s, w) => s + Number(d[w] ?? 0), 0) }));
-  const max = Math.max(...days.map((d) => d.n), 1);
+function Bar({ text, share, value, plain }: { text: ReactNode; share: number; value: string; plain?: boolean }) {
   return (
-    <>
-      <Section title="Last 30 days">
-        <Facts items={[{ label: "Cases", value: num(k.runs_30d) }, { label: "Closed without a person", value: pct(k.automation_rate, 0) }, { label: "Median time to decide", value: `${Math.round(k.median_decision_minutes)} min` },
-          { label: "Payments released", value: usd(k.payments_released) }, { label: "Loans booked", value: usd(k.loans_booked) }, { label: "Waiting for a signature", value: num(k.pending_approvals) }]} />
-        <div className="mt-5 flex h-24 items-end gap-0.5 border-b border-edge" role="img" aria-label={`Cases per day, at most ${max}`}>{days.map((d) => <div key={d.date} title={`${day(d.date)}: ${d.n}`} className="flex-1 bg-ink" style={{ height: `${(d.n / max) * 100}%` }} />)}</div>
-        <div className="mt-1 flex justify-between text-sm text-mute"><span>{day(days[0]?.date)}</span><span>Cases per day, at most {max}</span><span>{day(days.at(-1)?.date)}</span></div>
-      </Section>
-      <Section title="Outcomes"><table className="w-full max-w-lg"><tbody>{data.outcomes.map((o) => <tr key={o.workflow + o.outcome}><td className="cell">{KIND[o.workflow]}</td><td className="cell">{o.outcome.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()).replace(/^Sar\b/, "SAR")}</td><td className="cell text-right">{o.count}</td></tr>)}</tbody></table></Section>
-    </>
+    <li className="grid grid-cols-[minmax(0,1fr)_minmax(80px,38%)_48px] items-center gap-3"><span className={`min-w-0 ${plain ? "text-mute" : ""}`}>{text}</span>
+      <span aria-hidden className="h-2.5 rounded-full bg-ink/6"><span className={`block h-full rounded-full ${plain ? "bg-[#a9b7b0]" : "bg-(image:--coin)"}`} style={{ width: `${share * 100}%` }} /></span><span className="text-right text-sm font-semibold">{value}</span></li>
   );
 }
+const Versus = ({ name, a, b, show }: { name: string; a: number; b: number; show: (n: number) => string }) => (
+  <li><h3 className="mb-1.5 text-base">{name}</h3><ul className="grid gap-1"><Bar text="Model" share={a} value={show(a)} /><Bar plain text="Rules" share={b} value={show(b)} /></ul></li>
+);

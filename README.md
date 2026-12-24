@@ -2,7 +2,7 @@
 
 An operations desk for a fictional lender. Loan applications, vendor invoices, fraud alerts and customer networks arrive in one queue. An agent does the checks, and a person with the right authority signs, with the evidence next to the decision.
 
-![A network case: linked customers, the filing narrative and the decision panel](docs/screenshots/network-case.png)
+![Overview: cash flow, the next case to sign, accounts and what needs a person](docs/screenshots/overview.png)
 
 **[Live demo](https://sibrahimpa1.github.io/ai-fintech-platform/)** runs in the browser on a copy of the seeded bank. Drafted texts and document answers in it are samples.
 
@@ -26,8 +26,10 @@ All data is synthetic. The app runs offline, without an API key.
 
 | | |
 | --- | --- |
+| ![A network case: linked customers, transfers and the decision](docs/screenshots/network-case.png) | ![The case list with status and due dates](docs/screenshots/cases.png) |
 | ![Loan stress table and compensating factors](docs/screenshots/loan-review.png) | ![Invoice waiting for a callback](docs/screenshots/vendor-payment.png) |
 | ![Fraud policy simulator](docs/screenshots/fraud-policy.png) | ![Answer next to its source](docs/screenshots/documents.png) |
+| ![A customer: accounts and cash flow](docs/screenshots/customer.png) | |
 
 ## Run it
 
@@ -54,7 +56,7 @@ make dev
 | Ines Marchetti | admin | Compliance, BSA Officer, Fraud Policy Owner |
 | Rui Tanaka | auditor | Read-only |
 
-Keys: `1` to `6` switch section, `j` and `k` move through the queue, `/` searches.
+Keys: `1` to `7` switch section, `j` and `k` move through the cases, `/` searches.
 
 ## How it works
 

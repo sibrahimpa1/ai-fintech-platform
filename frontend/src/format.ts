@@ -1,6 +1,9 @@
 export const usd = (n: number | null | undefined, digits = 0) =>
   n == null ? "" : n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: digits });
 export const money = (n: number | null | undefined) => usd(n, n != null && n % 1 ? 2 : 0);
+/** $1.2k, $3.4M */
+export const compact = (n: number) =>
+  Math.abs(n) < 1000 ? usd(n) : n.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 3 }).replace("K", "k");
 export const pct = (n: number | null | undefined, digits = 1) => (n == null ? "" : `${(n * 100).toFixed(digits)}%`);
 export const num = (n: number) => n.toLocaleString("en-US");
 
