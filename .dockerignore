@@ -8,6 +8,9 @@ backend/data/*.db-*
 backend/data/models
 backend/data/.dev-keys.json
 frontend/dist
+frontend/dist-demo
+frontend/src/demo/data
+frontend/tests/demo-trace.json.gz
 infra
 docs
 .git

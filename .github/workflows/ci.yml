@@ -91,6 +91,32 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  demo:
+    name: Live demo, compared with the backend, and its build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/cache@v4
+        with:
+          path: backend/.cache/models
+          key: onnx-models-bge-small-minilm-v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: uv sync --locked --python 3.12
+        working-directory: backend
+      - run: uv run python -m app.fraud.model
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - run: make demo
+
   terraform:
     name: Terraform fmt + validate
     runs-on: ubuntu-latest

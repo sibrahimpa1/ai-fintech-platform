@@ -112,7 +112,7 @@ function SetLimit({ data, reload }: { data: AuthorityData; reload: () => Promise
 
 interface AuditEvent { seq: number; ts: string; actor: string; role: string; action: string; resource_type: string; resource_id: string | null; outcome: string; details: Record<string, unknown>; ip: string | null; hash: string }
 
-const ACTION: Record<string, string> = { "auth.login": "Signed in", "llm.call": "Model called", "assistant.answer": "Question answered", "agent.answer": "Assistant answered", "agent.tool_call": "Assistant looked up" };
+const ACTION: Record<string, string> = { "auth.login": "Signed in", "llm.call": __DEMO__ ? "Sample text drafted" : "Model called", "assistant.answer": "Question answered", "agent.answer": "Assistant answered", "agent.tool_call": "Assistant looked up" };
 
 function Audit() {
   const [q, setQ] = useState("");

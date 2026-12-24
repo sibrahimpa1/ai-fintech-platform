@@ -1,4 +1,4 @@
-.PHONY: install dev api web test eval tune train pdf docker infra-validate
+.PHONY: install dev api web test eval tune train pdf demo docker infra-validate
 
 install:  ## Install backend and frontend dependencies
 	cd backend && uv sync
@@ -31,6 +31,10 @@ train:  ## Retrain the fraud model and write its metrics
 
 pdf:  ## Re-render the quarterly report PDF from its Markdown source
 	cd backend && uv run python scripts/build_pdf.py data/corpus/q3-2026-quarterly-report.md
+
+demo:  ## Build the static live demo into frontend/dist-demo
+	cd backend && uv run python -m scripts.demo_data && uv run python -m scripts.demo_parity
+	cd frontend && npm run test:demo && npm run build:demo
 
 reset:  ## Delete the local SQLite database (re-seeded on next start)
 	rm -f backend/data/ledgerline*.db*

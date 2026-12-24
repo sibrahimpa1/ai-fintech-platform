@@ -1,6 +1,6 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import type { Run } from "./api";
 import { AuthProvider, useAuth } from "./auth";
 import Shell from "./components/Shell";
@@ -28,11 +28,14 @@ function RunRedirect() {
   return data ? <Navigate to={`/cases/${data.workflow}/${data.subject_id}`} replace /> : <Loading />;
 }
 
+// A static host knows only one page, so the demo keeps its route in the hash.
+const Router = __DEMO__ ? HashRouter : BrowserRouter;
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
       <ToastProvider>
-        <BrowserRouter>
+        <Router>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route element={<Protected><Shell /></Protected>}>
@@ -57,7 +60,7 @@ createRoot(document.getElementById("root")!).render(
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </BrowserRouter>
+        </Router>
       </ToastProvider>
     </AuthProvider>
   </StrictMode>,

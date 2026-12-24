@@ -17,7 +17,7 @@ export default function Documents() {
   const { can } = useAuth();
   const { tab: param } = useParams();
   const navigate = useNavigate();
-  const items: [Tab, string][] = can("assistant:ask") ? [["ask", "Ask"], ["library", "Library"], ["assistant", "Assistant"]] : [["library", "Library"]];
+  const items: [Tab, string][] = can("assistant:ask") ? [["ask", "Ask"], ["library", "Library"], ...(__DEMO__ ? [] : [["assistant", "Assistant"] as [Tab, string]])] : [["library", "Library"]];
   const tab = items.find(([t]) => t === param)?.[0] ?? items[0][0];
   return (
     <div className="mx-auto max-w-[1120px] px-4 py-5 lg:px-6">
@@ -36,18 +36,23 @@ function Ask() {
   const [cite, setCite] = useState<number | null>(null);
   const { busy, error, run } = useAction();
   const ask = (q: string) => run(async () => { setQuestion(q); setCite(null); const a = await post<Answer>("/api/ask", { question: q }); setAnswer(a); setCite(a.citations[0]?.n ?? null); void past.reload(); });
+  const questions = useApi<string[]>(__DEMO__ ? "/api/demo/questions" : null);
   const source = answer?.citations.find((c) => c.n === cite);
   return (
     <>
       <form className="mb-5 flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(question); }}>
-        <input className="field" aria-label="Question" required minLength={3} maxLength={500} placeholder="Who approves a $14,000 invoice?" value={question} onChange={(e) => setQuestion(e.target.value)} />
+        {__DEMO__ ? (
+          <select className="field" aria-label="Question" required value={question} onChange={(e) => setQuestion(e.target.value)}>
+            <option value="">Choose a question</option>{questions.data?.map((x) => <option key={x}>{x}</option>)}
+          </select>
+        ) : <input className="field" aria-label="Question" required minLength={3} maxLength={500} placeholder="Who approves a $14,000 invoice?" value={question} onChange={(e) => setQuestion(e.target.value)} />}
         <button className="btn btn-primary" disabled={busy}>{busy ? "Searching" : "Ask"}</button>
       </form>
       <ErrorNote error={error} />
       {answer && (
         <div className="mb-8 grid gap-6 md:grid-cols-2" aria-live="polite">
           <div>
-            <h2 className="mb-2 text-lg">{answer.question}</h2>
+            <h2 className="mb-2 text-lg">{answer.question}{__DEMO__ && <span className="ml-2 text-sm font-normal text-mute">Sample answer</span>}</h2>
             <p className="text-lg font-normal">
               {answer.sentences.length ? answer.sentences.map((s, i) => (
                 <span key={i} className={s.supported ? "" : "bg-warn-soft"} title={s.issues.join("; ") || undefined}>{s.text} {s.citations.map((n) => <button key={n} aria-label={`Source ${n}`} aria-pressed={cite === n} onClick={() => setCite(n)} className={`mr-1 px-1.5 text-sm ${cite === n ? "bg-mark text-ink" : "bg-band text-ink"}`}>{n}</button>)}</span>
@@ -97,7 +102,7 @@ function Library() {
   return (
     <div className="grid gap-6 md:grid-cols-[280px_minmax(0,1fr)]">
       <div className="space-y-3">
-        {can("documents:write") && <><input ref={input} type="file" accept=".pdf,.md,.txt" className="hidden" aria-label="File" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
+        {!__DEMO__ && can("documents:write") && <><input ref={input} type="file" accept=".pdf,.md,.txt" className="hidden" aria-label="File" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
           <button className="btn w-full" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Uploading" : "Upload PDF or text"}</button></>}
         <ErrorNote error={error} />
         {conflict && <div className="space-y-2 bg-warn-soft p-3"><p>{conflict.message}</p><div className="flex gap-2"><button className="btn" onClick={() => upload(conflict.file, true)}>Replace</button><button className="btn" onClick={() => setConflict(null)}>Keep</button></div></div>}

@@ -4,7 +4,9 @@ An operations desk for a fictional lender. Loan applications, vendor invoices, f
 
 ![A network case: linked customers, the filing narrative and the decision panel](docs/screenshots/network-case.png)
 
-All data is synthetic. It runs offline, without an API key.
+**[Live demo](https://sibrahimpa1.github.io/ai-fintech-platform/)** runs in the browser on a copy of the seeded bank. Drafted texts and document answers in it are samples.
+
+All data is synthetic. The app runs offline, without an API key.
 
 ## What it does
 
@@ -42,7 +44,7 @@ make install
 make dev
 ```
 
-`make test` runs the tests, `make eval` the document-answer evaluation. To use Claude in place of the offline models, copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY`.
+`make demo` builds the live demo into `frontend/dist-demo`, `make test` runs the tests, `make eval` the document-answer evaluation. To use Claude in place of the offline models, copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY`.
 
 | Demo user | Role | Can sign as |
 | --- | --- | --- |

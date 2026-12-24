@@ -26,7 +26,7 @@ export default function Narrative({ approval, onChange }: { approval: Approval; 
     : editable && <button className="btn" onClick={() => { setEdit(draft.claims.map(({ text, evidence }) => ({ text, evidence }))); setActive(0); }}>Edit</button>;
 
   return (
-    <Section title={draft.kind === "sar" ? "Narrative" : "Notice reasons"} aside={aside}>
+    <Section title={`${draft.kind === "sar" ? "Narrative" : "Notice reasons"}${__DEMO__ ? ", sample text" : ""}`} aside={aside}>
       <ErrorNote error={error} />
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,260px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
         <ol className="space-y-1">

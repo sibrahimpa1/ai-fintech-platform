@@ -17,6 +17,9 @@ async function me() {
   return user;
 }
 
+// The demo opens signed in, as someone with cases to sign.
+if (__DEMO__ && !getToken()) setToken("theo.approver@ledgerline.example");
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(!getToken());

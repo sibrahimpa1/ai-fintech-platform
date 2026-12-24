@@ -1,13 +1,13 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import { type Approval, type CaseFacts, type Contribution, type Network, type Run, type Step } from "../api";
+import { post, type Approval, type CaseFacts, type Contribution, type Network, type Run, type Step } from "../api";
 import { due, KIND, money, person, usd, when } from "../format";
-import { useApi, useMedia, usePoll } from "../hooks";
+import { useAction, useApi, useMedia, usePoll } from "../hooks";
 import DecisionPanel from "./DecisionPanel";
 import Graph from "./Graph";
 import LoanStress from "./LoanStress";
 import Narrative from "./Narrative";
-import { ErrorNote, Facts, Loading, Mark, Section, Status } from "./ui";
+import { ErrorNote, Facts, Loading, Mark, Section, Status, useToast } from "./ui";
 
 export default function CaseFile({ kind, subject, back, onChange }: { kind: string; subject: string; back: string; onChange: () => void }) {
   const facts = useApi<CaseFacts>(`/api/cases/${kind}/${encodeURIComponent(subject)}`);
@@ -60,7 +60,9 @@ function Body({ facts, run, approval, onChange }: { facts: CaseFacts; run: Run |
   const invoice = step("load_invoice")?.invoice as { raw_text: string } | undefined;
   return (
     <>
-      <Section title="Record" aside={facts.customer_id && <Link className="link" to={`/customers/${facts.customer_id}`}>Open customer</Link>}>
+      <Section title="Record" aside={<span className="flex gap-4">
+        {__DEMO__ && approval?.status === "pending" && (facts.kind === "vendor_payment" || facts.kind === "loan_review") && <ChangeRecord facts={facts} onChange={onChange} />}
+        {facts.customer_id && <Link className="link" to={`/customers/${facts.customer_id}`}>Open customer</Link>}</span>}>
         <Facts items={facts.facts} />
         {invoice && (
           <details className="mt-3"><summary className="link inline">Invoice as received</summary>
@@ -74,6 +76,14 @@ function Body({ facts, run, approval, onChange }: { facts: CaseFacts; run: Run |
       {run && <Section title="Checks"><Steps steps={run.steps} running={run.status === "running"} /></Section>}
     </>
   );
+}
+
+/** Only in the demo: another system changes the record, which voids the approval waiting on it. */
+function ChangeRecord({ facts, onChange }: { facts: CaseFacts; onChange: () => void }) {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const change = () => run(async () => { toast((await post<{ changed: string }>(`/api/demo/records/${facts.kind}/${facts.subject_id}`)).changed); onChange(); });
+  return <button className="link" disabled={busy} onClick={change}>{facts.kind === "vendor_payment" ? "Change bank account" : "Change monthly debt"}</button>;
 }
 
 export function Drivers({ items }: { items: Contribution[] }) {
@@ -113,7 +123,7 @@ function StepRow({ step }: { step: Step }) {
       <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full gap-3 py-2.5 text-left -outline-offset-2 hover:bg-band">
         <Mark status={step.status} />
         <span className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[220px_minmax(0,1fr)]">
-          <span className="font-medium">{clean(step.label)}</span><span className="min-w-0 break-words text-mute">{step.detail}</span>
+          <span className="font-medium">{clean(step.label)}{__DEMO__ && step.kind === "llm" && ", sample text"}</span><span className="min-w-0 break-words text-mute">{step.detail}</span>
         </span>
         <span aria-hidden className="w-4 shrink-0 text-center text-mute">{open ? "−" : "+"}</span>
       </button>

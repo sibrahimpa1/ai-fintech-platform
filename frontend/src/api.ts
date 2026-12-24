@@ -20,7 +20,20 @@ function detail(body: unknown): string | null {
   return null;
 }
 
+/** The static demo has no server: src/demo answers in the browser. */
+async function demo<T>(path: string, init: RequestInit): Promise<T> {
+  const { request } = await import("./demo/index.ts");
+  try {
+    return await request(path, init, getToken()) as T;
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    const { status, detail: reason } = e as { status?: number; detail?: unknown };
+    throw new ApiError(status ?? 0, detail({ detail: reason }) ?? "The demo data cannot be loaded");
+  }
+}
+
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  if (__DEMO__) return demo<T>(path, init);
   const headers = new Headers(init.headers);
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);

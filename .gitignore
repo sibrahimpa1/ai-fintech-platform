@@ -20,6 +20,9 @@ backend/data/models/
 # Node
 node_modules/
 frontend/dist/
+frontend/dist-demo/
+frontend/src/demo/data/
+frontend/tests/demo-trace.json.gz
 *.tsbuildinfo
 
 # Terraform
