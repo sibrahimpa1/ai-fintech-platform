@@ -6,9 +6,10 @@ import { KIND, money, person, usd, when } from "../format";
 import { useAction, useApi, usePoll } from "../hooks";
 import { caseKey, caseUrl, DueBadge, listPath, readFilter } from "./cases";
 import DecisionPanel from "./DecisionPanel";
-import Graph, { Signals } from "./Graph";
+import { Signals } from "./Graph";
 import LoanStress from "./LoanStress";
 import Narrative from "./Narrative";
+import NetworkReplay from "./Replay";
 import { Badge, ErrorNote, Facts, KIND_ICON, Loading, Mark, Sample, Section, Status, Tabs, useToast } from "./ui";
 
 export default function CasePage() {
@@ -110,7 +111,7 @@ function Summary({ facts, run, approval, onChange }: { facts: CaseFacts; run: Ru
             <pre className="well mt-3 overflow-x-auto font-sans text-sm leading-6">{invoice.raw_text}</pre></details>
         )}
       </Section>
-      {network && <Section title="Network" icon={Waypoints} aside={<Link className="btn btn-sm" to={`/networks/${network.id}`}>Open network<ArrowRight className="size-4" aria-hidden /></Link>}><Graph network={network} height={320} /></Section>}
+      {network && <Section title="Network" icon={Waypoints} aside={<Link className="btn btn-sm" to={`/networks/${network.id}`}>Open network<ArrowRight className="size-4" aria-hidden /></Link>}><NetworkReplay network={network} height={320} /></Section>}
       {network && <Signals network={network} />}
       {facts.kind === "loan_review" && <LoanStress id={facts.subject_id} settled={!!run && run.status !== "awaiting_approval" && run.status !== "running"} />}
       {contributions.length > 0 && !deposits.length && <Section title="Score drivers" icon={Gauge}><Drivers items={contributions} /></Section>}

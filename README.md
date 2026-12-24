@@ -16,6 +16,8 @@ All data is synthetic. The app runs offline, without an API key.
 
 **Networks.** Customers linked by devices, contact details and transfers are scored on what they do together: money collected and passed on, money that returns to its origin, a vendor paid into a member's account. Innocent links can be ruled out. A network becomes one case that ends in a joint filing and account holds.
 
+**Network replay.** Move through the last 45 days and see the network as it was known on each day: the links, the money and the score. The first day a case was possible is marked, with what moved after it.
+
 **Evidence.** Each claim in a suspicious activity narrative cites evidence, and code checks its amounts, dates, counts and ids. An unsupported claim blocks the filing.
 
 **Loan stress.** Move the amount or term and see DTI under income loss and rising debt, plus the best offer that passes policy.
@@ -29,7 +31,7 @@ All data is synthetic. The app runs offline, without an API key.
 | ![A network case: linked customers, transfers and the decision](docs/screenshots/network-case.png) | ![The case list with status and due dates](docs/screenshots/cases.png) |
 | ![Loan stress table and compensating factors](docs/screenshots/loan-review.png) | ![Invoice waiting for a callback](docs/screenshots/vendor-payment.png) |
 | ![Fraud policy simulator](docs/screenshots/fraud-policy.png) | ![Answer next to its source](docs/screenshots/documents.png) |
-| ![A customer: accounts and cash flow](docs/screenshots/customer.png) | |
+| ![A customer: accounts and cash flow](docs/screenshots/customer.png) | ![Network replay: the score over time and the day a case was first possible](docs/screenshots/network-replay.png) |
 
 ## Run it
 
@@ -104,6 +106,8 @@ Offline, retrieval is strong and refusal is weak: the extractive answerer cannot
 
 - Banking, payments, bureau and sanctions systems are local stand-ins behind adapters.
 - Fraud labels, costs and network patterns are generated, so the savings shown are illustrative.
+- The network replay applies today's rules and today's list of open alerts to earlier days. Shared phones and addresses have no date, so they count from the start.
+- Names are compared with the sanctions list in Latin, Cyrillic and Greek letters. A name in another script goes to a person.
 - Restoring an old copy of the whole database is not detected by the audit check. That needs the signed hash exported elsewhere.
 - Delegation needs users in the local user table, so it does not cover users who exist only in Cognito.
 - The Terraform is validated, not deployed.

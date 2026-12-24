@@ -39,3 +39,5 @@ export const person = (email?: string | null) =>
     : email.split("@")[0].split(".")[0].replace(/^./, (c) => c.toUpperCase());
 /** Summaries name people by email; show the person. */
 export const names = (text: string) => text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, (e) => person(e));
+/** A check's detail for reading: "Oct 29" for 2026-10-29 and "$950" for $950.00. */
+export const plain = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => day(d)).replace(/(\d)\.00\b/g, "$1");

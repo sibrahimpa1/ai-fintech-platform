@@ -2,7 +2,7 @@ import { Check, CircleDashed, Phone, Play, RotateCcw, Scale, ShieldCheck, X } fr
 import { useState } from "react";
 import { post, type Approval, type CaseFacts, type Condition, type Run } from "../api";
 import { useAuth } from "../auth";
-import { names, person, when } from "../format";
+import { names, person, when, plain } from "../format";
 import { useAction } from "../hooks";
 import { Badge, ErrorNote, Label, Mark, Status, useToast } from "./ui";
 
@@ -15,7 +15,7 @@ export default function DecisionPanel({ facts, run, approval, onChange }: { fact
     <section className="hero">
       <span className="badge bg-white/18">Not started</span>
       <h2 className="mt-4 text-xl">Run the checks</h2>
-      {facts.previous && <p className="mt-1.5 text-white/90">{facts.previous}</p>}
+      {facts.previous && <p className="mt-1.5 text-white/90">{names(plain(facts.previous))}</p>}
       {error && <div className="mt-4"><ErrorNote error={error} /></div>}
       {mayStart
         ? <button className="btn mt-5 w-full border-0 text-accent" disabled={busy} onClick={() => act(async () => { await post("/api/workflows", { workflow: facts.kind, subject_id: facts.subject_id }); onChange(); })}><Play className="size-4" aria-hidden />Start case</button>
@@ -25,7 +25,7 @@ export default function DecisionPanel({ facts, run, approval, onChange }: { fact
   if (approval?.status === "pending") return <Pending approval={approval} onChange={onChange} />;
   return (
     <section className="card grid gap-5">
-      <div><Status value={run.status} />{run.summary && <p className="mt-3 text-lg leading-6 font-medium break-words">{names(run.summary)}</p>}</div>
+      <div><Status value={run.status} />{run.summary && <p className="mt-3 text-lg leading-6 font-medium break-words">{names(plain(run.summary))}</p>}</div>
       {run.status === "failed" && mayStart && (
         <><ErrorNote error={error} /><button className="btn btn-primary w-full" disabled={busy} onClick={() => act(async () => { await post(`/api/workflows/${run.id}/retry`); onChange(); })}><RotateCcw className="size-4" aria-hidden />Continue from failed step</button></>
       )}
@@ -79,7 +79,7 @@ function Pending({ approval: a, onChange }: { approval: Approval; onChange: () =
         <h2 className="mt-3.5 text-lg leading-6">{a.action.replace(/-(?=\d)/g, "-\u2060")}</h2>
       </div>
       <div className="grid gap-5 p-6 max-sm:p-4.5">
-        <ul className="grid gap-2.5">{a.reasons.map((r) => <li key={r} className="flex gap-2.5 text-sm"><Mark status="warn" /><span className="min-w-0 break-words">{r}</span></li>)}</ul>
+        <ul className="grid gap-2.5">{a.reasons.map((r) => <li key={r} className="flex gap-2.5 text-sm"><Mark status="warn" /><span className="min-w-0 break-words">{plain(r)}</span></li>)}</ul>
         {a.conditions.map((c) => <ConditionBox key={c.key} approval={a} condition={c} onChange={onChange} />)}
         <Stages approval={a} />
         {a.can_sign ? (

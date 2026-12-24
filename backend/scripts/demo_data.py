@@ -172,7 +172,7 @@ def core(db) -> tuple[dict, dict, dict]:
                            "employment_months", "employer", "risk_rating", "pep", "customer_since", "shared"),
         "accounts": table(every(models.Account), "id", "customer_id", "kind", "number_last4", "balance", "status"),
         "holds": table(every(models.AccountHold), "id", "account_id", "run_id", "reason", "placed_at", "released_at"),
-        "devices": table(every(models.Device), "id", "label"), "logins": table(logins, "device_id", "customer_id"),
+        "devices": table(every(models.Device), "id", "label"), "logins": table(logins, "device_id", "customer_id", "first_seen"),
         "transfers": table(every(models.Transfer), "id", "ts", "from_customer", "to_customer", "amount"),
         "vendors": [vendor_row(db, v) for v in every(models.Vendor)],
         "purchase_orders": table(every(models.PurchaseOrder), "id", "vendor_id", "amount", "description", "goods_received"),

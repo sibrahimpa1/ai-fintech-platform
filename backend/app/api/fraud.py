@@ -113,12 +113,12 @@ def customer_360(customer_id: str, request: Request, db: Session = Depends(get_d
                  resource_id=customer_id, ip=client_ip(request))
     txns = service.transactions(db, customer_id, days=90)
     alerts_ = db.execute(select(FraudAlert).where(FraudAlert.customer_id == customer_id)
-                         .order_by(FraudAlert.created_at.desc())).scalars()
+                         .order_by(FraudAlert.created_at.desc(), FraudAlert.id.desc())).scalars()
     loan_ids = {a.id for a in db.execute(select(LoanApplication).where(LoanApplication.customer_id == customer_id)).scalars()}
     alert_list = list(alerts_)
     alert_ids = {a.id for a in alert_list}
     related = db.execute(select(WorkflowRun).where(WorkflowRun.subject_id.in_(loan_ids | alert_ids))
-                         .order_by(WorkflowRun.created_at.desc())).scalars().all()
+                         .order_by(WorkflowRun.created_at.desc(), WorkflowRun.id.desc())).scalars().all()
     found = networks.network_of(db, customer_id)
     network = {"id": found["id"], "score": found["score"], "members": len(found["members"])} if found else None
     holds = db.execute(select(AccountHold).where(AccountHold.released_at.is_(None), AccountHold.account_id.in_(

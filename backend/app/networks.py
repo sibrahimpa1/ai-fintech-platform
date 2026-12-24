@@ -20,7 +20,7 @@ import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -88,7 +88,11 @@ def _links(db: Session, customers: dict[str, Customer], transfers: list[Transfer
             if 2 <= len(ids) <= HUB_SIZE:
                 links += [Link(a, b, kind, _ref(kind, value), f"Same {kind}") for i, a in enumerate(ids)
                           for b in ids[i + 1:]]
-    pairs = defaultdict(list)
+    return links + _transfer_links(transfers)
+
+
+def _transfer_links(transfers: list[Transfer]) -> list[Link]:
+    pairs, links = defaultdict(list), []
     for t in transfers:
         pairs[tuple(sorted((t.from_customer, t.to_customer)))].append(t)
     for (a, b), ts in pairs.items():
@@ -256,6 +260,84 @@ def detect(db: Session) -> list[dict]:
             "run_id": run.id if run else None, "run_status": run.status if run else None,
         })
     return sorted(result, key=lambda n: (-n["score"], n["id"]))
+
+
+def replay(db: Session, network_id: str) -> dict | None:
+    """The network as it was known after each event of the window, scored with today's rules.
+
+    Every frame uses only what had happened by then: devices from their first login, transfers of the
+    45 days before, a vendor's account from the day it changed, the alerts open today from the day they
+    were raised. Members who were not yet connected then do not add to each other's score. Shared
+    phones and addresses carry no date and count from the start; they connect, but score nothing.
+    What an analyst has ruled out since is left out throughout.
+    """
+    network = next((n for n in detect(db) if n["id"] == network_id), None)
+    if network is None:
+        return None
+    now, out_refs = clock.now(), exclusions(db)
+    since, inside = now - timedelta(days=WINDOW_DAYS), {m["id"] for m in network["members"]}
+    transfers = [t for t in db.execute(select(Transfer).where(
+        Transfer.ts >= since - timedelta(days=WINDOW_DAYS), Transfer.ts <= now).order_by(Transfer.ts, Transfer.id)).scalars()
+        if t.from_customer in inside and t.to_customer in inside]
+    labels = {x["ref"].removeprefix("device:"): x["label"] for x in network["links"] if x["kind"] == "device"}
+    logins = [x for x in db.execute(select(DeviceLogin).where(DeviceLogin.device_id.in_(labels)).order_by(
+        DeviceLogin.first_seen, DeviceLogin.device_id, DeviceLogin.customer_id)).scalars() if x.customer_id in inside]
+    alerts = db.execute(select(FraudAlert).where(FraudAlert.status.in_(("open", "in_review")), FraudAlert.customer_id.in_(inside))
+                        .order_by(FraudAlert.created_at, FraudAlert.id)).scalars().all()
+    changed = {v.id: v.bank_account_changed_at for v in db.execute(select(Vendor)).scalars()}
+    payees = [(clock.aware(datetime.fromisoformat(changed[v["id"]])) if changed[v["id"]] else None, v) for v in network["vendors"]]
+    undated = [Link(x["a"], x["b"], x["kind"], x["ref"], x["label"]) for x in network["links"] if x["kind"] in ("phone", "address")]
+
+    events = [(clock.aware(x.first_seen), 0, f"{x.customer_id} first signed in on {labels[x.device_id]}") for x in logins]
+    events += [(at, 1, f"{v['name']} changed its bank account to one of {v['customer_id']}") for at, v in payees if at]
+    events += [(clock.aware(a.created_at), 2, f"Alert on {a.customer_id}") for a in alerts]
+    events += [(clock.aware(t.ts), 3, f"${t.amount:,.2f} from {t.from_customer} to {t.to_customer}") for t in transfers]
+    happened: dict[datetime, list[str]] = {since: []}
+    for at, _, text in sorted(events, key=lambda e: e[:2]):
+        if since < at <= now:
+            happened.setdefault(at, []).append(text)
+    happened.setdefault(now, [])  # the last frame is the network as it is listed today
+
+    def known(at: datetime) -> tuple[int, int, list[dict]]:
+        moves = [t for t in transfers if at - timedelta(days=WINDOW_DAYS) <= clock.aware(t.ts) <= at]
+        users = defaultdict(list)
+        for x in sorted(logins, key=lambda x: x.customer_id):
+            if clock.aware(x.first_seen) <= at:
+                users[x.device_id].append(x.customer_id)
+        links = [Link(a, b, "device", f"device:{d}", labels[d]) for d, ids in sorted(users.items())
+                 for i, a in enumerate(ids) for b in ids[i + 1:]]
+        links = [x for x in links + undated + _transfer_links(moves)
+                 if x.ref not in out_refs and f"customer:{x.a}" not in out_refs and f"customer:{x.b}" not in out_refs]
+        raised = defaultdict(list)
+        for a in alerts:
+            if clock.aware(a.created_at) <= at:
+                raised[a.customer_id].append(a.id)
+        best = (0, 0, [])
+        for group in _components({i for x in links for i in (x.a, x.b)}, links):
+            here = set(group)
+            score, signals, _ = _score(group, [x for x in links if x.a in here],
+                                       [t for t in moves if t.from_customer in here and t.to_customer in here],
+                                       [v for day, v in payees if v["customer_id"] in here and (day is None or day <= at)], raised)
+            if (score, len(group)) > best[:2]:
+                best = (score, len(group), signals)
+        return best
+
+    frames = []
+    for at, texts in happened.items():
+        score, members, signals = known(at)
+        done = [t for t in transfers if since <= clock.aware(t.ts) <= at]
+        frames.append({"at": at.isoformat(), "events": texts, "score": score, "members": members, "transfers": len(done),
+                       "moved": round(sum(t.amount for t in done), 2),
+                       "links": sorted([f"{x.customer_id}:device:{x.device_id}" for x in logins if clock.aware(x.first_seen) <= at]
+                                       + [f"{v['id']}:{v['customer_id']}" for day, v in payees if day is None or day <= at]),
+                       "signals": [{"key": s["key"], "label": s["label"], "points": s["points"]} for s in signals]})
+    first = next((i for i, f in enumerate(frames) if f["score"] >= REPORT_SCORE), None)
+    raised = first is not None and {
+        "frame": first, "at": frames[first]["at"], "score": frames[first]["score"],
+        "transfers_after": frames[-1]["transfers"] - frames[first]["transfers"],
+        "moved_after": round(frames[-1]["moved"] - frames[first]["moved"], 2)}
+    return {"id": network_id, "from": since.isoformat(), "to": now.isoformat(), "report_score": REPORT_SCORE,
+            "frames": frames, "raised": raised or None}
 
 
 def network_of(db: Session, customer_id: str) -> dict | None:

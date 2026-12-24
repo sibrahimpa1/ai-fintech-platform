@@ -145,7 +145,7 @@ export function customers(q: string, limit: number) {
 export function customer(id: string, user: Principal) {
   const profile = bank.profile(id) ?? fail(404, "customer not found");
   record({ ...by(user), action: "customer.viewed", resource_type: "customer", resource_id: id });
-  const newest = <T extends { created_at: string }>(xs: T[]) => xs.sort((a, b) => time(b.created_at) - time(a.created_at));
+  const newest = <T extends { id: string; created_at: string }>(xs: T[]) => xs.sort((a, b) => time(b.created_at) - time(a.created_at) || (a.id < b.id ? 1 : -1));
   const alerts = newest(all("alerts").filter((a) => a.customer_id === id)), found = networks.networkOf(id);
   const subjects = new Set([...all("loans").filter((l) => l.customer_id === id), ...alerts].map((x) => x.id)), accounts = new Set(profile.accounts.map((a) => a.id));
   return {

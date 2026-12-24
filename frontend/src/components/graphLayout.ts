@@ -2,7 +2,7 @@ import type { Network } from "../api";
 
 export interface Point { x: number; y: number }
 export interface Node extends Point { id: string; kind: "customer" | "device" | "vendor"; label: string; text: Point }
-export interface Edge { a: Point; b: Point; kind: string }
+export interface Edge { key: string; a: Point; b: Point; kind: string }
 /** A total moved from one customer to another, drawn as a curve. `text` is the centre of its amount. */
 export interface Flow { key: string; amount: number; start: Point; bend: Point; end: Point; text: Point }
 export interface Layout { nodes: Node[]; edges: Edge[]; flows: Flow[] }
@@ -49,6 +49,14 @@ export function flowCrosses(f: Flow, box: Box): boolean {
   for (let i = 1; i <= 12; i++) { const q = onCurve(f, i / 12); if (crosses(p, q, box)) return true; p = q; }
   return false;
 }
+
+/** Below this width names are cut to their first word and the drawing gets taller. */
+export const WIDE = 560;
+const first = (text: string) => text.split(/,? /)[0];
+export const brief = (n: Network): Network => ({
+  ...n, members: n.members.map((m) => ({ ...m, name: first(m.name) })), links: n.links.map((l) => ({ ...l, label: l.kind === "device" ? l.label.split(",")[0] : l.label })),
+  vendors: n.vendors.map((v) => ({ ...v, name: first(v.name) })),
+});
 
 /** Same network and size, same picture. Tries a few starting positions and keeps the clearest. */
 export function layout(network: Network, width: number, height: number): Layout {
@@ -101,8 +109,9 @@ function arrange(network: Network, width: number, height: number, turn: number):
   }
   const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const side = width < WIDE ? 40 : 76;
   for (const n of nodes) {
-    n.x = 76 + ((n.x - x0) / (x1 - x0 || 1)) * (width - 152);
+    n.x = side + ((n.x - x0) / (x1 - x0 || 1)) * (width - 2 * side);
     n.y = 34 + ((n.y - y0) / (y1 - y0 || 1)) * (height - 68);
   }
   const totals = new Map<string, number>();
@@ -116,7 +125,7 @@ function arrange(network: Network, width: number, height: number, turn: number):
     flows.push({ key, amount, start: { x: a.x + ux * 14, y: a.y + uy * 14 }, bend, end: { x: b.x - ux * 16, y: b.y - uy * 16 }, text: bend });
   }
   const edges = links.filter((l) => l.kind !== "transfer" && at.has(l.a) && at.has(l.b))
-    .map((l) => ({ a: at.get(l.a)! as Point, b: at.get(l.b)! as Point, kind: l.kind }));
+    .map((l) => ({ key: `${l.a}:${l.b}`, a: at.get(l.a)! as Point, b: at.get(l.b)! as Point, kind: l.kind }));
   return { nodes, edges, flows };
 }
 

@@ -164,3 +164,49 @@ def test_held_payee_stops_a_vendor_payment(client, tokens, db):
     assert client.post(f"/api/holds/{hold['id']}/release", json=body, headers=tokens["controller"]).status_code == 403
     assert client.post(f"/api/holds/{hold['id']}/release", json=body, headers=tokens["approver"]).status_code == 200
     assert client.post(f"/api/holds/{hold['id']}/release", json=body, headers=tokens["approver"]).status_code == 404
+
+
+def test_replay_finds_when_the_ring_could_first_have_been_raised(client, tokens):
+    r = client.get("/api/networks/NET-1201/replay", headers=tokens["auditor"]).json()
+    first = r["frames"][r["raised"]["frame"]]
+    assert first["at"].startswith("2026-10-18T09") and first["events"] == ["$4,310.00 from C-1204 to C-1201"]
+    assert {s["key"] for s in first["signals"]} == {"shared_device", "round_trip"}
+    assert r["frames"][r["raised"]["frame"] - 1]["score"] < r["report_score"] <= first["score"]
+    assert (r["raised"]["transfers_after"], r["raised"]["moved_after"]) == (5, 20_730.0)
+    assert client.get("/api/networks/NET-0/replay", headers=tokens["auditor"]).status_code == 404
+    assert client.get("/api/networks/NET-1201/replay").status_code == 401
+
+
+def test_replay_ends_on_the_network_as_it_is_listed(db):
+    for n in networks.detect(db):
+        r = networks.replay(db, n["id"])
+        last, times = r["frames"][-1], [f["at"] for f in r["frames"]]
+        assert (last["score"], last["members"], last["moved"], last["transfers"]) == (
+            n["score"], len(n["members"]), n["moved"], len(n["transfers"]))
+        assert {s["key"]: s["points"] for s in last["signals"]} == {s["key"]: s["points"] for s in n["signals"]}
+        assert times == sorted(set(times)) and [f["moved"] for f in r["frames"]] == sorted(f["moved"] for f in r["frames"])
+        assert (r["raised"] is None) is all(f["score"] < networks.REPORT_SCORE for f in r["frames"])
+
+
+def test_replay_knows_nothing_before_it_happened(db):
+    """Take the last transfer away and every frame before it stays as it was."""
+    before = networks.replay(db, "NET-1201")["frames"]
+    last = db.query(Transfer).filter(Transfer.from_customer.in_(RING)).order_by(Transfer.ts.desc()).first()
+    db.delete(last)
+    db.flush()
+    after = networks.replay(db, "NET-1201")["frames"]
+    db.rollback()
+    cut = next(i for i, f in enumerate(before) if any(f"to {last.to_customer}" in e and "9,950" in e for e in f["events"]))
+    # The first frame is 45 days before now, and the clock moved on.
+    assert cut > 1 and after[1:cut] == before[1:cut] and after[0]["score"] == before[0]["score"] and after[-1]["score"] < before[-1]["score"]
+
+
+def test_replay_respects_what_was_ruled_out(client, tokens):
+    path = "/api/networks/NET-1201/replay"
+    r = client.post("/api/networks/exclusions", json={"ref": "device:D-101", "reason": "Shared at work"}, headers=tokens["analyst"])
+    try:
+        frames = client.get(path, headers=tokens["analyst"]).json()["frames"]
+        assert not any("Pixel" in e for f in frames for e in f["events"])
+        assert not any("device:D-101" in link for f in frames for link in f["links"])
+    finally:
+        client.delete(f"/api/networks/exclusions/{r.json()['id']}", headers=tokens["analyst"])

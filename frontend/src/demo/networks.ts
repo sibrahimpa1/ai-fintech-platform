@@ -1,5 +1,5 @@
 /** Customers who act together. A port of backend/app/networks.py. */
-import type { Network } from "../api.ts";
+import type { Network, Replay } from "../api.ts";
 import { all, by, clock, constants, fail, file, get, newId, patch, put, record } from "./db.ts";
 import { DAY, date, iso, round, sum, time, usd } from "./py.ts";
 import type { Exclusion, Principal, Transfer, Vendor } from "./types.ts";
@@ -15,9 +15,11 @@ const group = <T, K>(rows: T[], key: (row: T) => K) => {
 const pairs = <T>(xs: T[]) => xs.flatMap((a, i) => xs.slice(i + 1).map((b) => [a, b] as const));
 export const exclusions = () => all("exclusions").filter((e) => e.removed_at === null);
 
+const signIns = () => file("core") as { devices: { rows: [string, string][] }; logins: { rows: [string, string, string][] } };
+
 function findLinks(transfers: Transfer[]): Link[] {
-  const { hub_size, min_transfer_total } = constants().networks;
-  const { devices, logins } = file("core") as { devices: { rows: [string, string][] }; logins: { rows: [string, string][] } };
+  const { hub_size } = constants().networks;
+  const { devices, logins } = signIns();
   const labels = new Map(devices.rows), linked = (ids: unknown[]) => ids.length >= 2 && ids.length <= hub_size;
   const out: Link[] = [];
   for (const [device, rows] of group(logins.rows, ([d]) => d))
@@ -25,11 +27,14 @@ function findLinks(transfers: Transfer[]): Link[] {
   for (const kind of ["phone", "address"] as const)
     for (const [ref, rows] of group(all("customers").filter((c) => c.shared?.[kind]), (c) => c.shared![kind]!))
       if (linked(rows)) for (const [a, b] of pairs(rows)) out.push({ a: a.id, b: b.id, kind, ref, label: `Same ${kind}`, amount: 0, evidence: [] });
-  for (const [pair, ts] of group(transfers, (t) => [t.from_customer, t.to_customer].sort().join(":"))) {
+  return [...out, ...transferLinks(transfers)];
+}
+function transferLinks(transfers: Transfer[]): Link[] {
+  const { min_transfer_total } = constants().networks;
+  return [...group(transfers, (t) => [t.from_customer, t.to_customer].sort().join(":"))].flatMap(([pair, ts]) => {
     const [a, b] = pair.split(":"), total = sum(ts.map((t) => t.amount));
-    if (total >= min_transfer_total) out.push({ a, b, kind: "transfer", ref: `transfer:${pair}`, label: `${ts.length} transfers`, amount: round(total, 2), evidence: ts.map((t) => t.id) });
-  }
-  return out;
+    return total < min_transfer_total ? [] : [{ a, b, kind: "transfer", ref: `transfer:${pair}`, label: `${ts.length} transfers`, amount: round(total, 2), evidence: ts.map((t) => t.id) }];
+  });
 }
 
 function components(ids: string[], links: Link[]): string[][] {
@@ -136,6 +141,55 @@ export function detect() {
       vendors: payees, moved: round(sum(moves.map((t) => t.amount)), 2), run_id: run?.id ?? null, run_status: run?.status ?? null,
     };
   }).sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
+}
+
+/** The network as it was known after each event of the window, scored with today's rules. See replay() in backend/app/networks.py. */
+export function replay(id: string): Replay | null {
+  const network = detect().find((n) => n.id === id);
+  if (!network) return null;
+  const { window_days, report_score } = constants().networks, now = clock.now(), since = now - window_days * DAY, inside = new Set(network.members.map((m) => m.id));
+  const transfers = all("transfers").filter((t) => time(t.ts) >= since - window_days * DAY && time(t.ts) <= now && inside.has(t.from_customer) && inside.has(t.to_customer))
+    .sort((a, b) => time(a.ts) - time(b.ts) || (a.id < b.id ? -1 : 1));
+  const labels = new Map(network.links.filter((l) => l.kind === "device").map((l) => [l.ref.replace(/^device:/, ""), l.label]));
+  const logins = signIns().logins.rows.filter(([d, c]) => labels.has(d) && inside.has(c)).map(([device, customer, first]) => ({ device, customer, at: time(first) }));
+  const alerts = all("alerts").filter((a) => (a.status === "open" || a.status === "in_review") && inside.has(a.customer_id))
+    .map((a) => ({ id: a.id, customer: a.customer_id, at: time(a.created_at) })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  const payees = (network.vendors as Payee[]).map((v) => { const changed = get("vendors", v.id)!.bank_account_changed_at; return { v, at: changed ? time(changed) : null }; });
+  const undated = network.links.filter((l) => l.kind === "phone" || l.kind === "address"), out = new Set(exclusions().map((e) => e.ref));
+
+  const events: [number, string][] = [
+    ...logins.slice().sort((a, b) => a.at - b.at || (a.device + a.customer < b.device + b.customer ? -1 : 1)).map((x): [number, string] => [x.at, `${x.customer} first signed in on ${labels.get(x.device)}`]),
+    ...payees.flatMap(({ v, at }): [number, string][] => (at === null ? [] : [[at, `${v.name} changed its bank account to one of ${v.customer_id}`]])),
+    ...alerts.map((a): [number, string] => [a.at, `Alert on ${a.customer}`]),
+    ...transfers.map((t): [number, string] => [time(t.ts), `${usd(t.amount)} from ${t.from_customer} to ${t.to_customer}`]),
+  ];
+  const happened = new Map<number, string[]>([[since, []]]);
+  for (const [at, text] of events.sort((a, b) => a[0] - b[0])) if (at > since && at <= now) happened.set(at, [...(happened.get(at) ?? []), text]);
+  if (!happened.has(now)) happened.set(now, []);
+
+  const known = (at: number) => {
+    const moves = transfers.filter((t) => time(t.ts) >= at - window_days * DAY && time(t.ts) <= at);
+    const users = group(logins.filter((x) => x.at <= at).sort((a, b) => (a.customer < b.customer ? -1 : 1)), (x) => x.device);
+    const devices = [...users].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([d, xs]) => pairs(xs).map(([a, b]): Link => ({ a: a.customer, b: b.customer, kind: "device", ref: `device:${d}`, label: labels.get(d)!, amount: 0, evidence: [d] })));
+    const links = [...devices, ...undated, ...transferLinks(moves)].filter((l) => ![l.ref, `customer:${l.a}`, `customer:${l.b}`].some((r) => out.has(r)));
+    const raised = new Map([...group(alerts.filter((a) => a.at <= at), (a) => a.customer)].map(([c, xs]) => [c, xs.map((a) => a.id)]));
+    let best: { score: number; members: number; signals: Network["signals"] } = { score: 0, members: 0, signals: [] };
+    for (const members of components([...new Set(links.flatMap((l) => [l.a, l.b]))], links)) {
+      const here = new Set(members), { score: points, signals } = score(members, links.filter((l) => here.has(l.a)), moves.filter((t) => here.has(t.from_customer) && here.has(t.to_customer)),
+        payees.filter((p) => here.has(p.v.customer_id) && (p.at === null || p.at <= at)).map((p) => p.v), raised);
+      if (points > best.score || (points === best.score && members.length > best.members)) best = { score: points, members: members.length, signals };
+    }
+    return best;
+  };
+  const frames = [...happened].map(([at, events]) => {
+    const { score, members, signals } = known(at), done = transfers.filter((t) => time(t.ts) >= since && time(t.ts) <= at);
+    return { at: iso(at), events, score, members, transfers: done.length, moved: round(sum(done.map((t) => t.amount)), 2),
+      links: [...logins.filter((x) => x.at <= at).map((x) => `${x.customer}:device:${x.device}`), ...payees.filter((p) => p.at === null || p.at <= at).map((p) => `${p.v.id}:${p.v.customer_id}`)].sort(),
+      signals: signals.map(({ key, label, points }) => ({ key, label, points })) };
+  });
+  const first = frames.findIndex((f) => f.score >= report_score), f = frames[first], last = frames.at(-1)!;
+  return { id, from: iso(since), to: iso(now), report_score, frames,
+    raised: f ? { frame: first, at: f.at, score: f.score, transfers_after: last.transfers - f.transfers, moved_after: round(last.moved - f.moved, 2) } : null };
 }
 export const networkOf = (customer: string) => detect().find((n) => n.members.some((m) => m.id === customer)) ?? null;
 

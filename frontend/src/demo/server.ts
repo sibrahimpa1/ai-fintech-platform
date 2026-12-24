@@ -141,6 +141,7 @@ on("PUT", "/authority/grants", "authority:manage", ({ user, body }) => {
 });
 
 on("GET", "/networks", "fraud:read", () => ({ networks: networks.detect(), report_score: constants().networks.report_score, exclusions: networks.exclusions().map(networks.exclusionView) }));
+on("GET", "/networks/:id/replay", "fraud:read", ({ args }) => networks.replay(args[0]) ?? fail(404, "network not found"));
 on("POST", "/networks/exclusions", "workflows:start", ({ user, body }) => {
   const b = read<{ ref: string; reason: string }>(body, { ref: [text(0, 80, /^(device|phone|address|transfer|customer):[A-Za-z0-9:-]{1,60}$/)], ...REASON });
   return networks.exclude(user, b.ref, b.reason);

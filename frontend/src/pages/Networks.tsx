@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { del, post, type Network } from "../api";
 import { useAuth } from "../auth";
-import Graph, { type Selection, Signals } from "../components/Graph";
+import { type Selection, Signals } from "../components/Graph";
+import NetworkReplay from "../components/Replay";
 import { Badge, Empty, ErrorNote, initials, Label, Loading, PageHead, Ring, Section, useToast } from "../components/ui";
 import { person, usd, when } from "../format";
 import { useAction, useApi } from "../hooks";
@@ -38,7 +39,7 @@ export default function Networks() {
           );
         })}
       </nav>
-      {current ? <Detail key={current.id} network={current} report={data.report_score} reload={reload} /> : <div className="card"><Empty icon={Waypoints}>This network no longer exists. <Link className="link" to="/networks">Show all</Link></Empty></div>}
+      {current ? <Detail key={current.id} network={current} report={data.report_score} edits={data.exclusions.map((e) => e.id).join()} reload={reload} /> : <div className="card"><Empty icon={Waypoints}>This network no longer exists. <Link className="link" to="/networks">Show all</Link></Empty></div>}
       {(data.exclusions.length > 0 || !!holds.data?.length) && (
         <div className="grid items-start gap-5 lg:grid-cols-2">
           {holds.data && holds.data.length > 0 && <Holds rows={holds.data} reload={holds.reload} />}
@@ -81,7 +82,7 @@ function Holds({ rows, reload }: { rows: Hold[]; reload: () => void }) {
   );
 }
 
-function Detail({ network: n, report, reload }: { network: Network; report: number; reload: () => Promise<void> }) {
+function Detail({ network: n, report, edits, reload }: { network: Network; report: number; edits: string; reload: () => Promise<void> }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -104,7 +105,7 @@ function Detail({ network: n, report, reload }: { network: Network; report: numb
       <Section title={n.id} icon={Waypoints} aside={taken ? <Link className="btn btn-sm" to={`/cases/network_case/${n.id}`}>Open case<ArrowRight className="size-4" aria-hidden /></Link>
         : can("workflows:start") && n.score >= report && <button className="btn btn-sm btn-primary" disabled={busy} onClick={open}><Play className="size-3.5" aria-hidden />Start case</button>}>
         {error && <div className="mb-4"><ErrorNote error={error} /></div>}
-        <Graph network={n} height={400} selected={sel?.ref} onSelect={can("workflows:start") ? setSel : undefined} />
+        <NetworkReplay key={edits} network={n} height={400} selected={sel?.ref} onSelect={can("workflows:start") ? setSel : undefined} />
         {sel && (
           <form className="well enter mt-4 flex flex-wrap items-end gap-2.5" onSubmit={(e) => { e.preventDefault(); void exclude(); }}>
             <Label text={`Why is ${sel.label} innocent?`} className="min-w-56 flex-1"><input className="field" autoFocus required minLength={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Label>

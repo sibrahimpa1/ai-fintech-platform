@@ -1,51 +1,47 @@
-import { Pause, Play, Radar } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Radar } from "lucide-react";
+import { useMemo } from "react";
 import type { Network } from "../api";
-import { day } from "../format";
+import { plain } from "../format";
 import { useWidth } from "./charts";
 import { Badge, Section } from "./ui";
-import { amountText, layout, textWidth, type Node } from "./graphLayout";
+import { amountText, brief, layout, textWidth, type Edge, type Node, WIDE } from "./graphLayout";
 
 export interface Selection { ref: string; label: string; ids: string[] }
-export default function Graph({ network, height = 400, selected, onSelect }: {
-  network: Network; height?: number; selected?: string | null; onSelect?: (s: Selection | null) => void;
+/** What was known at one moment: how many transfers had been made, which were new, and the links seen so far. */
+export interface Moment { transfers: number; before: number; links: Set<string> }
+export default function Graph({ network, height = 400, moment, selected, onSelect }: {
+  network: Network; height?: number; moment?: Moment | null; selected?: string | null; onSelect?: (s: Selection | null) => void;
 }) {
-  // Drawn at the real width, so labels keep their size. Narrow screens scroll sideways.
-  const [box, W] = useWidth(560);
-  const { nodes, edges, flows } = useMemo(() => layout(network, W, height), [network, W, height]);
-  const [upTo, setUpTo] = useState(network.transfers.length);
-  const [playing, setPlaying] = useState(false);
-  const count = Math.min(upTo, network.transfers.length);
-  useEffect(() => {
-    if (!playing) return;
-    if (count >= network.transfers.length) { setPlaying(false); return; }
-    const t = setTimeout(() => setUpTo(count + 1), 700);
-    return () => clearTimeout(t);
-  }, [playing, count, network]);
+  // Drawn at the real width, so labels keep their size.
+  const [box, W] = useWidth(240);
+  const H = W < WIDE ? 540 : height;
+  const { nodes, edges, flows } = useMemo(() => layout(W < WIDE ? brief(network) : network, W, H), [network, W, H]);
+  const named = new Map([...network.members.map((m) => [m.id, m.name]), ...network.links.map((l) => [l.ref, l.label])] as [string, string][]);
+  const count = moment?.transfers ?? network.transfers.length;
   const sent = useMemo(() => {
     const m = new Map<string, number>();
     for (const t of network.transfers.slice(0, count)) m.set(`${t.from}>${t.to}`, (m.get(`${t.from}>${t.to}`) ?? 0) + t.amount);
     return m;
   }, [network, count]);
   const max = Math.max(...flows.map((f) => f.amount), 1);
-  const last = network.transfers[count - 1];
-  const hot = new Set(last && count < network.transfers.length ? [`${last.from}>${last.to}`] : []);
+  const hot = new Set(moment ? network.transfers.slice(moment.before, count).map((t) => `${t.from}>${t.to}`) : []);
+  const unseen = (e: Edge) => !!moment && (e.kind === "device" || e.kind === "vendor") && !moment.links.has(e.key);
 
   const pick = (n: Node) => {
     if (!onSelect) return;
     const ref = n.kind === "customer" ? `customer:${n.id}` : n.id;
-    onSelect(selected === ref ? null : { ref, label: n.label, ids: [n.id] });
+    onSelect(selected === ref ? null : { ref, label: named.get(n.id) ?? n.label, ids: [n.id] });
   };
   return (
     <div>
       <div ref={box} tabIndex={0} role="region" aria-label="Network drawing" className="overflow-x-auto rounded-[14px] border border-line bg-well bg-[radial-gradient(var(--color-edge)_1px,transparent_1px)] bg-size-[22px_22px]">
-        <svg width={W} height={height} className="block" role="group" aria-label={`Network ${network.id}`}>
+        <svg width={W} height={H} className="block" role="group" aria-label={`Network ${network.id}`}>
           <defs>
             <linearGradient id="node" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#047857" /><stop offset="1" stopColor="#10b981" /></linearGradient>
             {(["accent", "bad"] as const).map((c) => <marker key={c} id={`arrow-${c}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0.5L8 4L0 7.5z" fill={`var(--color-${c})`} /></marker>)}
           </defs>
           {edges.map((e, i) => (
-            <line key={i} x1={e.a.x} y1={e.a.y} x2={e.b.x} y2={e.b.y} stroke={e.kind === "vendor" ? "var(--color-bad)" : "#8fa39a"} strokeDasharray={e.kind === "vendor" ? undefined : "3 5"} strokeWidth={e.kind === "vendor" ? 2 : 1.5} strokeLinecap="round" />
+            <line key={i} x1={e.a.x} y1={e.a.y} x2={e.b.x} y2={e.b.y} stroke={e.kind === "vendor" ? "var(--color-bad)" : "#8fa39a"} strokeDasharray={e.kind === "vendor" ? undefined : "3 5"} strokeWidth={e.kind === "vendor" ? 2 : 1.5} strokeLinecap="round" opacity={unseen(e) ? 0 : 1} className="transition-opacity duration-200" />
           ))}
           {flows.filter((f) => sent.has(f.key)).map((f) => {
             const tone = hot.has(f.key) ? "bad" : "accent";
@@ -59,7 +55,7 @@ export default function Graph({ network, height = 400, selected, onSelect }: {
             const act = onSelect && n.kind !== "vendor";
             return (
               <g key={n.id} transform={`translate(${n.x} ${n.y})`} {...(act && {
-                role: "button", tabIndex: 0, "aria-pressed": on, "aria-label": n.label, className: "cursor-pointer", onClick: () => pick(n),
+                role: "button", tabIndex: 0, "aria-pressed": on, "aria-label": named.get(n.id) ?? n.label, className: "cursor-pointer", onClick: () => pick(n),
                 onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(n); } },
               })}>
                 <circle r="20" fill={on ? "var(--color-accent-2)" : "transparent"} fillOpacity="0.25" />
@@ -81,13 +77,6 @@ export default function Graph({ network, height = 400, selected, onSelect }: {
           })}
         </svg>
       </div>
-      {network.transfers.length > 1 && (
-        <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button className="btn btn-sm btn-icon size-9" aria-label={playing ? "Pause" : "Play transfers"} onClick={() => { if (!playing && count >= network.transfers.length) setUpTo(1); setPlaying(!playing); }}>{playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}</button>
-          <input type="range" aria-label="Transfers" min={1} max={network.transfers.length} value={count} onChange={(e) => { setPlaying(false); setUpTo(+e.target.value); }} className="min-w-32 flex-1" aria-valuetext={`${count} of ${network.transfers.length}`} />
-          {last && <span className="text-sm text-mute"><span className="font-semibold text-ink">{count} of {network.transfers.length}</span> transfers, through {day(last.ts)}</span>}
-        </div>
-      )}
     </div>
   );
 }
@@ -100,7 +89,7 @@ export function Signals({ network: n, report = 0 }: { network: Network; report?:
         <li key={s.key}>
           <div className="flex justify-between gap-3"><span className="font-medium">{s.label}</span><span className="font-semibold">{s.points}</span></div>
           <div className="my-1.5 h-2 rounded-full bg-ink/6" aria-hidden><span className="block h-full rounded-full bg-(image:--coin)" style={{ width: `${Math.min(100, (s.points / 40) * 100)}%` }} /></div>
-          <p className="text-sm text-mute">{s.detail}</p>
+          <p className="text-sm text-mute">{plain(s.detail)}</p>
         </li>
       ))}</ul>
     </Section>

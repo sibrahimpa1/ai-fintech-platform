@@ -27,6 +27,15 @@ def list_networks(db: Session = Depends(get_db), user: Principal = Depends(requi
             "exclusions": [_exclusion(e) for e in networks.exclusions(db).values()]}
 
 
+@router.get("/networks/{network_id}/replay")
+def replay_network(network_id: str, db: Session = Depends(get_db), user: Principal = Depends(require("fraud:read"))):
+    """The score after each event, when it was first high enough for a case, and what moved after that."""
+    found = networks.replay(db, network_id)
+    if found is None:
+        raise HTTPException(404, "network not found")
+    return found
+
+
 class ExcludeIn(BaseModel):
     ref: str = Field(pattern=r"^(device|phone|address|transfer|customer):[A-Za-z0-9:-]{1,60}$")
     reason: str = Field(min_length=3, max_length=300)

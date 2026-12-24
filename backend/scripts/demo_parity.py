@@ -256,6 +256,7 @@ class Trace:
             self.call("POST", "/api/networks/exclusions", {"ref": self.pick(self.rng.choice(n["links"])["ref"], f"customer:{self.rng.choice(n['members'])['id']}", "device:none", "bad"),
                                                            "reason": self.pick("Family", "no", " Shared office ")})
         self.call("GET", "/api/networks")
+        self.call("GET", f"/api/networks/{self.pick(*self.networks, *self.networks, 'NET-0')}/replay")
 
     def release(self, db):
         rows = db.execute(select(AccountHold).order_by(AccountHold.id)).scalars().all()
@@ -310,7 +311,7 @@ class Trace:
         kind = self.pick("", "", *(f"&kind={k}" for k in KINDS))
         path = self.pick(
             f"/api/cases?view={self.pick('open', 'mine', 'done')}&limit={self.pick(5, 40, 300)}{kind}{q}", f"/api/cases?view=mine&limit=300{kind}", "/api/metrics/overview",
-            f"/api/audit?limit=60{self.pick('', '&q=approval', '&q=THEO', '&before=700', '&q=_')}", "/api/audit/verify", "/api/authority", "/api/networks",
+            f"/api/audit?limit=60{self.pick('', '&q=approval', '&q=THEO', '&before=700', '&q=_')}", "/api/audit/verify", "/api/authority", "/api/networks", f"/api/networks/{self.pick(*self.networks)}/replay",
             f"/api/customers?limit=100&q={self.pick('', 'an', 'c-10', '_')}", f"/api/customers/C-{self.rng.randint(1000, 1321)}", f"/api/customers/C-{self.rng.randint(1028, 1036)}",
             f"/api/fraud/alerts/{self.rng.choice(db.execute(select(FraudAlert.id)).scalars().all())}", "/api/auth/me", "/api/documents", "/api/workflows/none", "/api/cases/loan_review/none",
             f"/api/workflows/{self.rng.choice(db.execute(select(WorkflowRun.id)).scalars().all())}")
@@ -371,6 +372,7 @@ class Trace:
         self.sign_as(db, waiting, "approved", theo)
         for subject in (late, "INV-3006"):
             self.case(db, "vendor_payment", subject)
+        self.call("GET", "/api/networks/NET-1201/replay")
         self.case(db, "network_case", "NET-1201", "approved")
         self.call("POST", "/api/transactions", {"account_id": "A-1201-CH", "amount": 12.5, "merchant": "FreshCart Market", "category": "groceries",
                                                 "channel": "card_present"}, self.people[0])

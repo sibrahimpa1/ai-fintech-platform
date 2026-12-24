@@ -105,3 +105,10 @@ export interface Network {
   transfers: { id: string; ts: string; from: string; to: string; amount: number }[];
   vendors: { id: string; name: string; customer_id: string }[];
 }
+
+/** The network after each event of the last 45 days. `raised` is the first time its score was high enough for a case. */
+export interface Replay {
+  id: string; from: string; to: string; report_score: number;
+  frames: { at: string; events: string[]; score: number; members: number; transfers: number; moved: number; links: string[]; signals: { key: string; label: string; points: number }[] }[];
+  raised: { frame: number; at: string; score: number; transfers_after: number; moved_after: number } | null;
+}
